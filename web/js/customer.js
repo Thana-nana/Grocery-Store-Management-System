@@ -67,7 +67,8 @@ function renderGrid() {
   }
   $('#grid').innerHTML = list.map(p =>
     '<div class="product-card">' +
-      '<div class="card-image" style="background:' + categoryColor(p.category) + '">' + esc(p.name.charAt(0).toUpperCase()) + '</div>' +
+            '<div class="card-image" style="background:' + categoryColor(p.category) + '">' +
+        (p.image ? '<img src="' + esc(p.image) + '" alt="' + esc(p.name) + '">' : esc(p.name.charAt(0).toUpperCase())) + '</div>' +
       '<div class="product-name">' + esc(p.name) + '</div>' +
       '<span class="tag">' + esc(p.category) + '</span>' +
       '<div class="price">' + money(p.price) + '</div>' +

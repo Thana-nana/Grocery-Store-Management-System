@@ -29,7 +29,7 @@ function renderProducts() {
     '<div class="section-title">Products</div>' +
     '<div class="table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Category</th><th class="num">Price</th><th class="num">Quantity</th><th>Expires</th><th></th></tr></thead><tbody>' +
     (products.map(p =>
-      '<tr><td>' + p.id + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.category) + '</td>' +
+            '<tr><td>' + p.id + '</td><td>' + (p.image ? '<img class="thumb" src="' + esc(p.image) + '" alt="">' : '') + esc(p.name) + '</td><td>' + esc(p.category) + '</td>' +
       '<td class="num">' + money(p.price) + '</td><td class="num">' + p.quantity + '</td>' +
       '<td>' + esc(p.expirationDate || 'Never') + '</td>' +
       '<td><button class="btn secondary small" data-edit="' + p.id + '">Edit</button> ' +
@@ -62,9 +62,28 @@ function productForm(p) {
     '<div class="field"><label>Quantity in stock</label><input id="f-qty" type="number" min="0" step="1" value="' + (p ? p.quantity : '') + '"></div>' +
     '<div class="field"><label>Low-stock threshold</label><input id="f-low" type="number" min="0" step="1" value="' + (p ? p.lowStockThreshold : 10) + '"></div>' +
     '<div class="field"><label>Expiration date (leave empty if it never expires)</label><input id="f-exp" type="date" value="' + (p && p.expirationDate ? p.expirationDate : '') + '"></div>' +
+        '<div class="field"><label>Photo (optional)</label><input id="f-photo" type="file" accept="image/*">' +
+      '<img class="photo-preview hidden" id="f-preview" alt="">' +
+      '<button type="button" class="btn secondary small hidden" id="f-nophoto" style="margin-top:8px">Remove photo</button></div>' +
     '<div class="error-text" id="f-err"></div>' +
     '<div class="modal-actions"><button class="btn secondary" id="f-cancel">Cancel</button><button class="btn primary" id="f-save">Save</button></div>';
   const modal = openModal(wrap);
+
+  // photo: undefined = keep what the product has, null = remove, text = the new picture
+  let image = undefined;
+  const showPhoto = src => {
+    $('#f-preview', wrap).src = src || '';
+    $('#f-preview', wrap).classList.toggle('hidden', !src);
+    $('#f-nophoto', wrap).classList.toggle('hidden', !src);
+  };
+  showPhoto(p ? p.image : null);
+  $('#f-photo', wrap).onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { image = await shrinkImage(file); showPhoto(image); }
+    catch (ex) { $('#f-err', wrap).textContent = ex.message; e.target.value = ''; }
+  };
+  $('#f-nophoto', wrap).onclick = () => { image = null; $('#f-photo', wrap).value = ''; showPhoto(null); };
   $('#f-cancel', wrap).onclick = () => modal.close();
   $('#f-save', wrap).onclick = async () => {
     const name = $('#f-name', wrap).value.trim();
@@ -80,13 +99,41 @@ function productForm(p) {
     if (priceText === '' || !(price >= 0)) { err.textContent = 'Price must be 0 or more.'; return; }
     if (!Number.isInteger(quantity) || quantity < 0) { err.textContent = 'Quantity must be a whole number, 0 or more.'; return; }
     if (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0) { err.textContent = 'Threshold must be a whole number, 0 or more.'; return; }
-    const data = { name, categoryId, price: Math.round(price * 100) / 100, quantity, lowStockThreshold, expirationDate };
+        const data = { name, categoryId, price: Math.round(price * 100) / 100, quantity, lowStockThreshold, expirationDate };
+    if (image !== undefined) data.image = image;
     if (p) await DAO.ProductDAO.update(Object.assign({ id: p.id }, data));
     else await DAO.ProductDAO.insert(data);
     modal.close();
     toast('Product saved.', 'success');
     render();
   };
+}
+
+// Shrinks a chosen picture to at most 400 px and turns it into a small JPEG text (data URL),
+// so many photos fit in the browser storage. The real backend would upload the file instead.
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) { reject(new Error('Please choose an image file.')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read that file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('That file is not a valid image.'));
+      img.onload = () => {
+        const scale = Math.min(1, 400 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 // =================== TAB 2: CATEGORIES ===================

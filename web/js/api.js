@@ -129,7 +129,8 @@
       categoryId: p.category_id, category: cat ? cat.category_name : '',
       quantity: b ? b.quantity : 0,
       lowStockThreshold: b ? b.low_stock_threshold : 10,
-      restockDate: b ? b.restock_date : null                   // last restock
+            restockDate: b ? b.restock_date : null,                  // last restock
+      image: p.image_url || null                               // products.image_url
     };
   }
   // order + customer name + deliveryman name + its order_items
@@ -206,7 +207,8 @@
       const batch = db.inventory_batches.find(x => x.product_id === p.id);
       if (!row) throw new Error('Product not found.');
       row.product_name = p.name; row.price = p.price;
-      row.category_id = p.categoryId; row.expiration_date = p.expirationDate || null;
+            row.category_id = p.categoryId; row.expiration_date = p.expirationDate || null;
+      if (p.image !== undefined) row.image_url = p.image || null;   // undefined = keep old photo
       if (batch) { batch.quantity = p.quantity; batch.low_stock_threshold = p.lowStockThreshold; }
       write(db);
     },
