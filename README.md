@@ -20,8 +20,7 @@ A grocery store system for three kinds of users: customers who search for produc
 ├── docs/        setup instructions and architecture diagram
 ├── database/    original group schema.sql and seed.sql
 ├── src/         Java code and runtime files for the full application
-├── web/         original group web prototype
-└── tests/       automated browser checks
+└── web/         original group web prototype
 ```
 
 
