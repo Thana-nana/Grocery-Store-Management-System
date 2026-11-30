@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grocery Store - Deliveries</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="delivery-screen">
+  <header class="app-header">
+    <div class="brand"><span data-icon="truck"></span>Deliveries</div>
+    <div class="header-spacer"></div>
+    <span class="pill" id="who"></span>
+    <button class="header-btn" id="logout">Log out</button>
+  </header>
+
+  <main class="page delivery-page">
+    <div class="form-row delivery-toolbar">
+      <h1 class="section-title">Assigned orders</h1>
+      <button type="button" class="btn secondary" id="delivery-refresh">Refresh</button>
+    </div>
+    <p class="muted delivery-summary" id="delivery-summary" role="status">Loading assigned orders…</p>
+    <p class="error-text" id="delivery-error" role="alert" hidden></p>
+
+    <div class="two-col">
+      <div class="table-wrap">
+        <table aria-label="Assigned deliveries">
+          <thead>
+            <tr><th scope="col">Order ID</th><th scope="col">Customer</th><th scope="col">Address</th><th scope="col">Status</th></tr>
+          </thead>
+          <tbody id="rows">
+            <tr><td colspan="4" class="empty">Loading orders…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside class="card" id="details" aria-label="Order details">
+        <h2 class="section-title">Order details</h2>
+        <p class="muted">Select an order to see its details.</p>
+      </aside>
+    </div>
+  </main>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/deliveryman.js"></script>
+</body>
+</html>
