@@ -30,6 +30,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the local demo database.' }
         & $java -cp $classPath admin.InitializeDatabase
         if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the demo database tables.' }
+        $originalSeed = Join-Path $PSScriptRoot 'database/seed.sql'
+        & $java -cp $classPath admin.SeedLocalDemo $originalSeed
+        if ($LASTEXITCODE -ne 0) { throw 'Could not load the original sample data.' }
         & $java -cp $classPath grocerystore.Main
         if ($LASTEXITCODE -ne 0) { throw 'The application stopped with an error.' }
     } finally {

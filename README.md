@@ -25,7 +25,7 @@ A grocery store system for three kinds of users: customers who search for produc
 
 ## Demo accounts
 
-All demo accounts use the password `Password123!`. They exist only in the sample data.
+All demo accounts use the password `Password123!`. The first launch on an empty local demo database loads them from the original group seed.
 
 | Role | Username |
 |---|---|
@@ -49,7 +49,7 @@ All demo accounts use the password `Password123!`. They exist only in the sample
    powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-GroceryStore.ps1
    ```
 
-3. Enter your **local MySQL** username and password. The script compiles the Java code, prepares the `grocery_store_demo` database and starts the server.
+3. Enter your **local MySQL** username and password. The script compiles the Java code, prepares the `grocery_store_demo` database, loads the original demo data if the database is empty, and starts the server.
 4. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Press **Ctrl+C** in PowerShell to stop the server.
 
 The ZIP includes the Java source, JDBC libraries and web files needed to run locally.
@@ -60,6 +60,6 @@ The ZIP includes the Java source, JDBC libraries and web files needed to run loc
 - `src/grocerystore/Main.java` is the Java entry point.
 - `src/runtime/grocerystore-web-main/` is the web interface connected to the Java backend.
 - `src/runtime/database/schema.sql` defines the schema initialized by the script.
-- `src/runtime/database/seed.sql` is optional sample data. To load the sample catalog, select `grocery_store_demo` in MySQL Workbench and run this seed file after starting the application. Demo orders require the matching demo accounts to exist.
+- `database/seed.sql` is the original group sample data. The launcher loads its accounts, products, stock, and orders into an empty local demo database. Later runs preserve your local data.
 
 The original group prototype and SQL files remain in `web/` and `database/`.
