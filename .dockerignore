@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!.dockerignore
+!src/
+!src/grocerystore/
+!src/grocerystore/controller/
+!src/grocerystore/controller/*.java
