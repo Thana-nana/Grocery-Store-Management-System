@@ -10,9 +10,9 @@ foreach ($name in $variableNames) {
 try {
     $javac = (Get-Command javac.exe -ErrorAction Stop).Source
     $java = (Get-Command java.exe -ErrorAction Stop).Source
-    $sourceFiles = (Get-ChildItem -LiteralPath '.\src', '.\controller' -Recurse -Filter '*.java' -File).FullName
+    $sourceFiles = (Get-ChildItem -LiteralPath '.\src' -Recurse -Filter '*.java' -File).FullName
 
-    & $javac -encoding UTF-8 -cp 'lib/*' -d out $sourceFiles
+    & $javac -encoding UTF-8 -cp 'src/runtime/lib/*' -d out $sourceFiles
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
 
     $env:GROCERY_DB_URL = 'jdbc:mysql://127.0.0.1:3306/grocery_store_demo'
@@ -22,9 +22,9 @@ try {
     $env:GROCERY_BIND_HOST = '127.0.0.1'
     $env:GROCERY_SECURE_COOKIES = 'false'
     $env:PORT = '8080'
-    $classPath = (Join-Path $PSScriptRoot 'out') + ';' + (Join-Path $PSScriptRoot 'lib/*')
+    $classPath = (Join-Path $PSScriptRoot 'out') + ';' + (Join-Path $PSScriptRoot 'src/runtime/lib/*')
 
-    Push-Location -LiteralPath '.\railway-app'
+    Push-Location -LiteralPath '.\src\runtime'
     try {
         & $java -cp $classPath admin.CreateLocalDatabase
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the local demo database.' }

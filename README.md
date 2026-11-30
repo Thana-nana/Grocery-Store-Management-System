@@ -15,12 +15,13 @@ A grocery store system for three kinds of users: customers who search for produc
 
 ```
 .
-├── docs/        project report, UML and database diagrams (PNG, PlantUML, draw.io)
-├── database/    schema.sql and seed.sql (MySQL)
-├── src/         Java source code (package grocerystore)
-├── web/         HTML, CSS and JavaScript interface
-└── tests/       automated browser tests
+├── docs/        setup instructions and architecture diagram
+├── database/    original group schema.sql and seed.sql
+├── src/         Java code and runtime files for the full application
+├── web/         original group web prototype
+└── tests/       automated browser checks
 ```
+
 
 ## Demo accounts
 
@@ -32,6 +33,6 @@ All demo accounts use the password `Password123!`. They exist only in the sample
 | Manager | `manager1` |
 | Deliveryman | `delivery1` |
 
-## Project report
+## Documentation
 
-The full report is in `docs/`. It describes the requirements, class design, package design, access control, database and interface.
+See [Run on Windows](docs/RUN-ON-WINDOWS.md) and the [architecture diagram](docs/ARCHITECTURE.md). The Java application starts in [Main.java](src/grocerystore/Main.java) and uses the web and SQL files in `src/runtime/`.

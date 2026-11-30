@@ -21,10 +21,10 @@ The ZIP includes the Java source, JDBC libraries and web files used by the runni
 
 ## Files used by the application
 
-- `controller/` contains the Java HTTP controllers and session management.
+- `src/grocerystore/controller/` contains the Java HTTP controllers and session management.
 - `src/grocerystore/Main.java` is the Java entry point.
-- `railway-app/grocerystore-web-main/` is the web interface connected to the Java backend.
-- `railway-app/database/schema.sql` defines the schema initialized by the script.
-- `railway-app/database/seed.sql` is optional sample data. To load the sample catalog, select `grocery_store_demo` in MySQL Workbench and run this seed file after starting the application. Demo orders require the matching demo accounts to exist.
+- `src/runtime/grocerystore-web-main/` is the web interface connected to the Java backend.
+- `src/runtime/database/schema.sql` defines the schema initialized by the script.
+- `src/runtime/database/seed.sql` is optional sample data. To load the sample catalog, select `grocery_store_demo` in MySQL Workbench and run this seed file after starting the application. Demo orders require the matching demo accounts to exist.
 
 The original group prototype and SQL files remain in `web/` and `database/`.
