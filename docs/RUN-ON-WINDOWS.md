@@ -17,7 +17,7 @@
 3. Enter your **local MySQL** username and password. The script compiles the Java code, prepares the `grocery_store_demo` database and starts the server.
 4. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). Press **Ctrl+C** in PowerShell to stop the server.
 
-The ZIP includes the Java source, JDBC libraries and web files used by the running application. Docker can also build the project from this repository without downloading application code from another repository.
+The ZIP includes the Java source, JDBC libraries and web files needed to run locally.
 
 ## Files used by the application
 
