@@ -33,7 +33,8 @@ try {
         $originalSeed = Join-Path $PSScriptRoot 'database/seed.sql'
         & $java -cp $classPath admin.SeedLocalDemo $originalSeed
         if ($LASTEXITCODE -ne 0) { throw 'Could not load the original sample data.' }
-        & $java -cp $classPath grocerystore.Main
+        $webRoot = Join-Path $PSScriptRoot 'web'
+        & $java "-Dgrocery.web.root=$webRoot" -cp $classPath grocerystore.Main
         if ($LASTEXITCODE -ne 0) { throw 'The application stopped with an error.' }
     } finally {
         Pop-Location

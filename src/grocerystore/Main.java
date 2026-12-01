@@ -23,15 +23,17 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 public class Main {
-    private static final Path WEB_ROOT = Path.of("grocerystore-web-main");
+    private static final Path WEB_ROOT = Path.of(System.getProperty("grocery.web.root", "web"));
+    private static final Map<String, String> ROLE_PAGE_REDIRECTS = Map.of(
+            "/customer/", "/customer.html",
+            "/manager/", "/manager.html",
+            "/deliveryman/", "/deliveryman.html"
+    );
     private static final Map<String, String> WEB_ALIASES = Map.ofEntries(
             Map.entry("/", "index.html"),
             Map.entry("/index.html", "index.html"),
-            Map.entry("/customer/", "customer.html"),
             Map.entry("/customer.html", "customer.html"),
-            Map.entry("/manager/", "manager.html"),
             Map.entry("/manager.html", "manager.html"),
-            Map.entry("/deliveryman/", "deliveryman.html"),
             Map.entry("/deliveryman.html", "deliveryman.html"),
             Map.entry("/css/style.css", "css/style.css"),
             Map.entry("/shared/style.css", "css/style.css"),
@@ -98,6 +100,12 @@ public class Main {
     private static void servePage(HttpExchange exchange) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
+            String redirect = ROLE_PAGE_REDIRECTS.get(path);
+            if (redirect != null) {
+                exchange.getResponseHeaders().set("Location", redirect);
+                exchange.sendResponseHeaders(302, -1);
+                return;
+            }
             String file = WEB_ALIASES.getOrDefault(path, path.substring(1));
             if (!WEB_FILES.contains(file) || !Files.isRegularFile(WEB_ROOT.resolve(file))) {
                 exchange.sendResponseHeaders(404, -1);

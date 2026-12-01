@@ -19,7 +19,7 @@ A grocery store system for three kinds of users: customers who search for produc
 .
 ├── database/    original group schema.sql and seed.sql
 ├── src/         Java code and runtime files for the full application
-└── web/         original group web prototype
+└── web/         group web interface connected to the Java backend
 ```
 
 
@@ -58,8 +58,6 @@ The ZIP includes the Java source, JDBC libraries and web files needed to run loc
 
 - `src/grocerystore/controller/` contains the Java HTTP controllers and session management.
 - `src/grocerystore/Main.java` is the Java entry point.
-- `src/runtime/grocerystore-web-main/` is the web interface connected to the Java backend.
+- `web/` contains the HTML, CSS, and JavaScript served by the Java application.
 - `src/runtime/database/schema.sql` defines the schema initialized by the script.
 - `database/seed.sql` is the original group sample data. The launcher loads its accounts, products, stock, and orders into an empty local demo database. Later runs preserve your local data.
-
-The original group prototype and SQL files remain in `web/` and `database/`.

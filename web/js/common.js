@@ -18,16 +18,24 @@ const orderCode = id => 'CA' + String(id).padStart(6, '0');
 
 // ---------- session (who is logged in) ----------
 function getSession() {
-  try { return JSON.parse(sessionStorage.getItem('session')); } catch (e) { return null; }
+  try { return JSON.parse(sessionStorage.getItem('groceryAccount')); } catch (e) { return null; }
 }
-function setSession(user) { sessionStorage.setItem('session', JSON.stringify(user)); }
-// role is 'CUSTOMER', 'MANAGER' or 'DELIVERYMAN'
-function requireRole(role) {
+function setSession(user) { sessionStorage.setItem('groceryAccount', JSON.stringify(user)); }
+function requireRole(...roles) {
   const s = getSession();
-  if (!s || s.role !== role) { location.href = 'index.html'; return null; }
+  if (!s || !roles.includes(s.role)) { location.href = '/'; return null; }
   return s;
 }
-function logout() { sessionStorage.removeItem('session'); location.href = 'index.html'; }
+async function logout() {
+  try {
+    const response = await fetch('/api/logout', { method: 'POST' });
+    if (!response.ok) throw new Error('Could not log out. Please try again.');
+    sessionStorage.removeItem('groceryAccount');
+    location.href = '/';
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
 
 // ---------- toast (small message that disappears) ----------
 function toast(message, type) {

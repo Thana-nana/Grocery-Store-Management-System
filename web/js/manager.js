@@ -1,35 +1,124 @@
 'use strict';
 
-const me = requireRole('MANAGER');
+const me = requireRole('MANAGER', 'ADMIN');
 let tab = 'products';
+let productIdDescending = false;
+let renderVersion = 0;
+let ordersRefreshRunning = false;
 let products = [], categories = [], orders = [];
 let reportFrom = '', reportTo = '';       // date range of the sales report ('' = no limit)
 
 function init() {
   if (!me) return;
-$('#who').innerHTML = icon('user') + esc(me.name);  $('#logout').onclick = logout;
-  $$('#tabs .tab').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-  render();
+  $('#who').innerHTML = icon('user') + esc(me.name);
+  $('#logout').onclick = logout;
+  $$('#tabs .tab').forEach(button => button.onclick = () => {
+    if (button.dataset.tab === tab) return;
+    tab = button.dataset.tab;
+    render('navigate');
+  });
+  render('navigate');
+  setInterval(async () => {
+    if (tab !== 'orders' || document.hidden || loading || ordersRefreshRunning) return;
+    ordersRefreshRunning = true;
+    try {
+      await render('poll');
+    } finally {
+      ordersRefreshRunning = false;
+    }
+  }, 5000);
 }
 
-// load fresh data, then draw the selected tab
-async function render() {
-  $$('#tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  products = await DAO.ProductDAO.findAll();
-  categories = await DAO.ProductDAO.findCategories();
-  orders = await DAO.OrderDAO.findAll();
-  const draw = { products: renderProducts, categories: renderCategories, stock: renderStock,
-                 orders: renderOrders, report: renderReport };
-  draw[tab]();
+let loading = false;
+const resources = new Map();
+const loadResource = {
+  catalog: () => DAO.ProductDAO.findManagerCatalog(),
+  categories: () => DAO.ProductDAO.findCategories(),
+  orders: () => DAO.OrderDAO.findAll()
+};
+const needed = {
+  products: ['catalog', 'categories'], categories: ['categories'], stock: ['catalog'],
+  orders: ['orders'], report: ['orders', 'catalog']
+};
+
+function fresh(entry) {
+  return entry && entry.value !== undefined && Date.now() - entry.updated < 5000;
+}
+
+function readResource(key) {
+  let entry = resources.get(key);
+  if (!entry) {
+    entry = {};
+    resources.set(key, entry);
+  }
+  if (fresh(entry)) return entry.value;
+  if (!entry.pending) {
+    entry.pending = loadResource[key]().then(value => {
+      entry.value = value;
+      entry.updated = Date.now();
+      return value;
+    }).finally(() => { entry.pending = null; });
+  }
+  return entry.pending;
+}
+
+async function render(reason = 'mutation') {
+  const selectedTab = tab;
+  const version = ++renderVersion;
+  if (reason === 'mutation') resources.clear();
+  if (reason === 'poll') resources.delete('orders');
+  const keys = needed[selectedTab];
+  loading = true;
+  $$('#tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === selectedTab));
+  try {
+    if (reason === 'navigate' && !keys.every(key => fresh(resources.get(key)))) {
+      const status = document.createElement('p');
+      status.setAttribute('role', 'status');
+      status.textContent = 'Loading ' + (selectedTab === 'report' ? 'sales report' : selectedTab) + '…';
+      $('#content').replaceChildren(status);
+    }
+    await Promise.all(keys.map(readResource));
+    if (version !== renderVersion) return;
+    if (keys.includes('catalog')) {
+      const catalog = resources.get('catalog').value;
+      products = selectedTab === 'report' ? catalog : catalog.filter(product => product.active);
+    }
+    if (keys.includes('categories')) categories = resources.get('categories').value;
+    if (keys.includes('orders')) orders = resources.get('orders').value;
+    const draw = { products: renderProducts, categories: renderCategories, stock: renderStock,
+      orders: renderOrders, report: renderReport };
+    draw[selectedTab]();
+  } catch (error) {
+    if (version !== renderVersion) return;
+    if (error.status === 401) {
+      sessionStorage.removeItem('groceryAccount');
+      location.replace('/');
+      return;
+    }
+    const message = document.createElement('p');
+    message.className = 'error-text';
+    message.setAttribute('role', 'alert');
+    message.textContent = error.message;
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn secondary';
+    retry.textContent = 'Retry';
+    retry.onclick = () => render('navigate');
+    $('#content').replaceChildren(message, retry);
+  } finally {
+    if (version === renderVersion) loading = false;
+  }
 }
 
 // =================== TAB 1: PRODUCTS ===================
 function renderProducts() {
   $('#content').innerHTML =
     '<div class="section-title">Products</div>' +
-    '<div class="table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Category</th><th class="num">Price</th><th class="num">Quantity</th><th>Expires</th><th></th></tr></thead><tbody>' +
-    (products.map(p =>
-            '<tr><td>' + p.id + '</td><td>' + (p.image ? '<img class="thumb" src="' + esc(p.image) + '" alt="">' : '') + esc(p.name) + '</td><td>' + esc(p.category) + '</td>' +
+    '<div class="table-wrap"><table><thead><tr><th><button type="button" class="sort-button" id="sort-products-id" aria-label="Sort products by ID" aria-sort="' + (productIdDescending ? 'descending' : 'ascending') + '">ID ' + (productIdDescending ? '↓' : '↑') + '</button></th><th>Name</th><th>Category</th><th class="num">Price</th><th class="num">Quantity</th><th>Expires</th><th></th></tr></thead><tbody>' +
+    ([...products].sort((a, b) => productIdDescending ? b.id - a.id : a.id - b.id).map(p =>
+      '<tr><td>' + p.id + '</td><td>' +
+      (p.image ? '<img class="thumb" src="' + esc(p.image) + '" alt="" loading="lazy">' : '') +
+      esc(p.name) + '</td><td>' + esc(p.category) + '</td>' +
       '<td class="num">' + money(p.price) + '</td><td class="num">' + p.quantity + '</td>' +
       '<td>' + esc(p.expirationDate || 'Never') + '</td>' +
       '<td><button class="btn secondary small" data-edit="' + p.id + '">Edit</button> ' +
@@ -39,101 +128,169 @@ function renderProducts() {
     '<div class="form-row"><button class="btn primary" id="add-product">+ Add product</button></div>';
 
   $('#add-product').onclick = () => productForm(null);
+  $('#sort-products-id').onclick = () => { productIdDescending = !productIdDescending; renderProducts(); };
   $$('[data-edit]').forEach(b => b.onclick = () => productForm(products.find(p => p.id === Number(b.dataset.edit))));
+  bindDeleteButtons();
+}
+
+function bindDeleteButtons() {
   $$('[data-del]').forEach(b => b.onclick = async () => {
     const p = products.find(x => x.id === Number(b.dataset.del));
-    if (!await confirmDialog('Delete "' + p.name + '"?', 'Delete product', 'Delete')) return;
-    try { await DAO.ProductDAO.delete(p.id); toast('Product deleted.', 'success'); }
-    catch (e) { toast(e.message, 'error'); }          // e.g. the product is in an order
-    render();
+    if (!p || !await confirmDialog('Remove "' + p.name + '" from the active product list? Past orders will keep this product.',
+        'Delete product', 'Delete')) return;
+    b.disabled = true;
+    try {
+      await DAO.ProductDAO.delete(p.id);
+      toast('Product removed from the active product list.', 'success');
+      render();
+    } catch (error) {
+      toast(error.message, 'error');
+      b.disabled = false;
+    }
   });
 }
 
 // one dialog used for both Add (p = null) and Edit (p = the product)
 function productForm(p) {
   const wrap = document.createElement('div');
+  wrap.className = 'product-editor';
   const options = categories.map(c =>
     '<option value="' + c.id + '"' + (p && p.categoryId === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('');
   wrap.innerHTML =
     '<h3>' + (p ? 'Edit product' : 'Add product') + '</h3>' +
+    '<div class="product-editor-fields">' +
     '<div class="field"><label>Name</label><input id="f-name" value="' + esc(p ? p.name : '') + '"></div>' +
     '<div class="field"><label>Category</label><select id="f-cat">' + options + '</select></div>' +
     '<div class="field"><label>Price</label><input id="f-price" type="number" min="0" step="0.01" value="' + (p ? p.price : '') + '"></div>' +
-    '<div class="field"><label>Quantity in stock</label><input id="f-qty" type="number" min="0" step="1" value="' + (p ? p.quantity : '') + '"></div>' +
+    '<div class="field"><label>Quantity in stock</label><input id="f-qty" type="number" min="0" step="1" value="' + (p ? p.quantity : '') + '"' + (p ? ' readonly' : '') + '></div>' +
     '<div class="field"><label>Low-stock threshold</label><input id="f-low" type="number" min="0" step="1" value="' + (p ? p.lowStockThreshold : 10) + '"></div>' +
-    '<div class="field"><label>Expiration date (leave empty if it never expires)</label><input id="f-exp" type="date" value="' + (p?.baseExpirationDate ?? '') + '"></div>' +
-        '<div class="field"><label>Photo (optional)</label><input id="f-photo" type="file" accept="image/*">' +
-      '<img class="photo-preview hidden" id="f-preview" alt="">' +
-      '<button type="button" class="btn secondary small hidden" id="f-nophoto" style="margin-top:8px">Remove photo</button></div>' +
-    '<div class="error-text" id="f-err"></div>' +
-    '<div class="modal-actions"><button class="btn secondary" id="f-cancel">Cancel</button><button class="btn primary" id="f-save">Save</button></div>';
+    (p ? '' : '<div class="field"><label>Expiration date of initial lot</label><input id="f-exp" type="date"></div>') +
+    '<div class="field"><label for="f-photo">Photo (optional)</label>' +
+      '<input id="f-photo" type="file" accept="image/jpeg,image/png,image/webp">' +
+      '<img class="photo-preview hidden" id="f-preview" alt="Product photo preview">' +
+      '<button type="button" class="btn secondary small hidden" id="f-remove-photo">Remove photo</button></div>' +
+    '</div><div class="product-editor-footer">' +
+    '<div class="error-text" id="f-err" role="status"></div>' +
+    '<div class="modal-actions"><button class="btn secondary" id="f-cancel">Cancel</button><button class="btn primary" id="f-save">Save</button></div></div>';
   const modal = openModal(wrap);
-
-  // photo: undefined = keep what the product has, null = remove, text = the new picture
-  let image = undefined;
-  const showPhoto = src => {
-    $('#f-preview', wrap).src = src || '';
-    $('#f-preview', wrap).classList.toggle('hidden', !src);
-    $('#f-nophoto', wrap).classList.toggle('hidden', !src);
-  };
-  showPhoto(p ? p.image : null);
-  $('#f-photo', wrap).onchange = async e => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try { image = await shrinkImage(file); showPhoto(image); }
-    catch (ex) { $('#f-err', wrap).textContent = ex.message; e.target.value = ''; }
-  };
-  $('#f-nophoto', wrap).onclick = () => { image = null; $('#f-photo', wrap).value = ''; showPhoto(null); };
+  modal.card.classList.add('product-editor-modal');
+  Object.assign(modal.card.style, {
+    display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)'
+  });
+  Object.assign(wrap.style, { display: 'flex', flexDirection: 'column', minHeight: '0' });
+  Object.assign($('.product-editor-fields', wrap).style, { minHeight: '0', overflowY: 'auto' });
+  $('.product-editor-footer', wrap).style.flexShrink = '0';
+  $('.modal-actions', wrap).style.position = 'static';
   $('#f-cancel', wrap).onclick = () => modal.close();
+  let image;
+  let readingPhoto = false;
+  {
+    const input = $('#f-photo', wrap);
+    const preview = $('#f-preview', wrap);
+    const remove = $('#f-remove-photo', wrap);
+    const errorBox = $('#f-err', wrap);
+    let generation = 0;
+    const showPhoto = value => {
+      if (value) preview.src = value;
+      else preview.removeAttribute('src');
+      preview.classList.toggle('hidden', !value);
+      remove.classList.toggle('hidden', !value);
+    };
+    showPhoto(p?.image);
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      const selection = ++generation;
+      readingPhoto = true;
+      errorBox.textContent = '';
+      try {
+        const resized = await resizeProductPhoto(file);
+        if (selection !== generation) return;
+        image = resized;
+        showPhoto(image);
+      } catch (error) {
+        if (selection === generation) {
+          errorBox.textContent = error.message;
+          input.value = '';
+        }
+      } finally {
+        if (selection === generation) readingPhoto = false;
+      }
+    };
+    remove.onclick = () => {
+      generation++;
+      readingPhoto = false;
+      image = '';
+      input.value = '';
+      errorBox.textContent = '';
+      showPhoto(null);
+    };
+  }
   $('#f-save', wrap).onclick = async () => {
+    if (readingPhoto) {
+      $('#f-err', wrap).textContent = 'Wait until the photo preview is ready.';
+      return;
+    }
     const name = $('#f-name', wrap).value.trim();
     const categoryId = Number($('#f-cat', wrap).value);
     const priceText = $('#f-price', wrap).value.trim();
     const price = Number(priceText);
     const quantity = Number($('#f-qty', wrap).value);
     const lowStockThreshold = Number($('#f-low', wrap).value);
-    const expirationDate = $('#f-exp', wrap).value || null;
+    const expirationDate = $('#f-exp', wrap)?.value || null;
     const err = $('#f-err', wrap);
     if (!name) { err.textContent = 'Name is required.'; return; }
     if (!categoryId) { err.textContent = 'Create a category first.'; return; }
     if (priceText === '' || !(price >= 0)) { err.textContent = 'Price must be 0 or more.'; return; }
     if (!Number.isInteger(quantity) || quantity < 0) { err.textContent = 'Quantity must be a whole number, 0 or more.'; return; }
     if (!Number.isInteger(lowStockThreshold) || lowStockThreshold < 0) { err.textContent = 'Threshold must be a whole number, 0 or more.'; return; }
-        const data = { name, categoryId, price: Math.round(price * 100) / 100, quantity, lowStockThreshold, expirationDate };
-    if (image !== undefined) data.image = image;
-    if (p) await DAO.ProductDAO.update(Object.assign({ id: p.id }, data));
-    else await DAO.ProductDAO.insert(data);
+    const data = { name, categoryId, price: Math.round(price * 100) / 100, quantity, lowStockThreshold, expirationDate, image };
+    const save = $('#f-save', wrap);
+    if (save.disabled) return;
+    save.disabled = true;
+    err.textContent = '';
+
+    try {
+      if (p) await DAO.ProductDAO.update({ id: p.id, ...data });
+      else await DAO.ProductDAO.insert(data);
+    } catch (error) {
+      err.textContent = error.message;
+      return;
+    } finally {
+      save.disabled = false;
+    }
+
     modal.close();
     toast('Product saved.', 'success');
     render();
   };
 }
 
-// Shrinks a chosen picture to at most 400 px and turns it into a small JPEG text (data URL),
-// so many photos fit in the browser storage. The real backend would upload the file instead.
-function shrinkImage(file) {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) { reject(new Error('Please choose an image file.')); return; }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read that file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('That file is not a valid image.'));
-      img.onload = () => {
-        const scale = Math.min(1, 400 / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
-  });
+async function resizeProductPhoto(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+  if (file.size > 10 * 1024 * 1024) throw new Error('Choose an image smaller than 10 MB.');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('Could not read that image.');
+  }
+  try {
+    const limit = 400;
+    const scale = Math.min(1, limit / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } finally {
+    bitmap.close();
+  }
 }
 
 // =================== TAB 2: CATEGORIES ===================
@@ -143,33 +300,96 @@ function renderCategories() {
     '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Description</th><th class="num">Products</th><th></th></tr></thead><tbody>' +
     (categories.map(c =>
       '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.description) + '</td>' +
-      '<td class="num">' + products.filter(p => p.categoryId === c.id).length + '</td>' +
+      '<td class="num">' + c.productCount + '</td>' +
       '<td><button class="btn danger small" data-cdel="' + c.id + '">Delete</button></td></tr>').join('')
       || '<tr><td colspan="4" class="empty">No categories.</td></tr>') +
     '</tbody></table></div>' +
     '<div class="card" style="margin-top:16px"><div class="section-title">Add category</div>' +
-    '<div class="form-row" style="margin-top:0">' +
-      '<div class="field"><label>Name</label><input id="c-name"></div>' +
-      '<div class="field"><label>Description</label><input id="c-desc"></div>' +
-      '<button class="btn primary" id="c-add">Add</button></div>' +
-    '<div class="error-text" id="c-err"></div></div>';
+    '<form id="category-form" class="form-row" style="margin-top:0">' +
+      '<div class="field"><label for="c-name">Name</label><input id="c-name" maxlength="100" required></div>' +
+      '<div class="field"><label for="c-desc">Description</label><input id="c-desc" maxlength="255"></div>' +
+      '<button type="submit" class="btn primary" id="c-add">Add</button></form>' +
+    '<div class="error-text" id="c-err" role="alert"></div></div>';
 
-  $('#c-add').onclick = async () => {
+  $('#category-form').onsubmit = async event => {
+    event.preventDefault();
+    const add = $('#c-add');
+    if (add.disabled) return;
+    const errorBox = $('#c-err');
     const name = $('#c-name').value.trim();
-    if (!name) { $('#c-err').textContent = 'Category name is required.'; return; }
+    const description = $('#c-desc').value.trim();
+    if (!name) { errorBox.textContent = 'Category name is required.'; return; }
+    errorBox.textContent = '';
+    add.disabled = true;
     try {
-      await DAO.ProductDAO.insertCategory({ name, description: $('#c-desc').value.trim() });
-    } catch (e) { $('#c-err').textContent = e.message; return; }
-    toast('Category added.', 'success');
-    render();
+      await DAO.ProductDAO.insertCategory({ name, description });
+      toast('Category added.', 'success');
+      render();
+    } catch (error) {
+      errorBox.textContent = error.message;
+    } finally {
+      add.disabled = false;
+    }
   };
   $$('[data-cdel]').forEach(b => b.onclick = async () => {
     const c = categories.find(x => x.id === Number(b.dataset.cdel));
-    if (!await confirmDialog('Delete category "' + c.name + '"?', 'Delete category', 'Delete')) return;
-    try { await DAO.ProductDAO.deleteCategory(c.id); toast('Category deleted.', 'success'); }
-    catch (e) { toast(e.message, 'error'); }     // products still use it
-    render();
+    if (c) deleteCategoryForm(c);
   });
+}
+
+function deleteCategoryForm(category) {
+  const needsDestination = category.productCount > 0;
+  const alternatives = categories.filter(c => c.id !== category.id);
+  const chooseExisting = needsDestination && alternatives.length > 0;
+  const options = alternatives.map(c =>
+    '<option value="' + c.id + '">' + esc(c.name) + '</option>').join('');
+  const form = document.createElement('form');
+  form.innerHTML =
+    '<h3>Delete ' + esc(category.name) + '?</h3>' +
+    (needsDestination ? '<p>Move ' + category.productCount + (category.productCount === 1 ? ' product' : ' products') +
+      ' before deleting this category.</p>' : '') +
+    (chooseExisting ? '<div class="field"><label for="category-target">Move to</label>' +
+      '<select id="category-target" required><option value="">Select a category</option>' + options + '</select></div>'
+      : needsDestination ? '<div class="field"><label for="category-target">New category name</label>' +
+        '<input id="category-target" maxlength="100" required></div>' : '') +
+    '<div class="error-text" id="delete-category-error" role="alert"></div>' +
+    '<div class="modal-actions"><button type="button" class="btn secondary" id="cancel-category-delete">Cancel</button>' +
+    '<button type="submit" class="btn danger" id="confirm-category-delete">' +
+    (needsDestination ? 'Move and delete' : 'Delete') + '</button></div>';
+
+  const modal = openModal(form);
+  $('#cancel-category-delete', form).onclick = () => modal.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = $('#confirm-category-delete', form);
+    if (button.disabled) return;
+    const errorBox = $('#delete-category-error', form);
+    const target = $('#category-target', form)?.value.trim();
+    if (needsDestination && !target) {
+      errorBox.textContent = 'Enter a replacement category.';
+      return;
+    }
+    const replacement = chooseExisting ? { replacementId: Number(target) }
+      : needsDestination ? { replacementName: target } : {};
+    button.disabled = true;
+    errorBox.textContent = '';
+    try {
+      await DAO.ProductDAO.deleteCategory(category.id, replacement);
+      modal.close();
+      toast('Category deleted.', 'success');
+      render();
+    } catch (error) {
+      if (error.status === 404 || (error.status === 409 && !needsDestination)) {
+        modal.close();
+        toast(error.message, 'error');
+        render();
+      } else {
+        errorBox.textContent = error.message;
+      }
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 // =================== TAB 3: STOCK ===================
@@ -236,19 +456,7 @@ function renderStock() {
     }).join('') || '<tbody><tr><td colspan="8" class="empty">No products yet.</td></tr></tbody>') +
     '</table></div>';
 
-  $$('[data-del]').forEach(button => button.onclick = async () => {
-    const product = products.find(item => item.id === Number(button.dataset.del));
-    if (!product || !await confirmDialog('Delete "' + product.name + '"?', 'Delete product', 'Delete')) return;
-    button.disabled = true;
-    try {
-      await DAO.ProductDAO.delete(product.id);
-      toast('Product deleted.', 'success');
-      render();
-    } catch (error) {
-      toast(error.message, 'error');
-      button.disabled = false;
-    }
-  });
+  bindDeleteButtons();
   $$('[data-restock]').forEach(b => b.onclick = () => restockForm(products.find(p => p.id === Number(b.dataset.restock))));
   $$('[data-discard]').forEach(b => b.onclick = async () => {
     if (!await confirmDialog('Remove this lot from stock?', 'Discard lot', 'Discard lot')) return;
@@ -301,20 +509,88 @@ function restockForm(p) {
 function renderOrders() {
   $('#content').innerHTML =
     '<div class="section-title">All orders</div>' +
-    '<div class="table-wrap"><table><thead><tr><th>Order ID</th><th>Date</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Status</th><th>Deliveryman</th></tr></thead><tbody>' +
+    '<div class="table-wrap"><table><thead><tr><th>Order ID</th><th>Placed at</th><th>Customer</th><th>Address</th><th>Items</th><th class="num">Total</th><th>Status</th><th>Deliveryman</th></tr></thead><tbody>' +
     (orders.map(o =>
-      '<tr><td><b>' + esc(orderCode(o.id)) + '</b></td><td>' + esc(o.date) + '</td><td>' + esc(o.customerName) + '</td>' +
-      '<td>' + o.items.map(i => esc(i.name) + ' ×' + i.qty).join(', ') + '</td>' +
+      '<tr><td><b>' + esc(orderCode(o.id)) + '</b></td><td>' + esc(o.dateTime || o.date) + '</td><td>' + esc(o.customerName) + '</td>' +
+      '<td>' + esc(o.address) + '</td><td>' + o.items.map(i => esc(i.name) + ' ×' + i.qty).join(', ') + '</td>' +
       '<td class="num">' + money(o.total) + '</td><td>' + statusBadge(o.status) + '</td>' +
-      '<td>' + esc(o.deliverymanName || '-') + '</td></tr>').join('')
-      || '<tr><td colspan="7" class="empty">No orders yet.</td></tr>') +
+      '<td><div>' + esc(o.deliverymanName || 'Unassigned') + '</div>' +
+      (o.status === 'PENDING' ? '<button type="button" class="btn secondary small" data-assign-order="' + o.id + '">' +
+        (o.deliverymanId ? 'Reassign' : 'Assign') + '</button>' : '') + '</td></tr>').join('')
+      || '<tr><td colspan="8" class="empty">No orders yet.</td></tr>') +
     '</tbody></table></div>';
+
+  $$('[data-assign-order]').forEach(button => button.onclick = () => {
+    const order = orders.find(item => item.id === Number(button.dataset.assignOrder));
+    if (order) assignOrderForm(order);
+  });
+}
+
+function orderContactOptions(contacts, identifier = contact => contact.username) {
+  return contacts.map(contact =>
+    '<option value="' + contact.id + '">' + esc(contact.name + ' (' + identifier(contact) + ')') + '</option>'
+  ).join('');
+}
+
+async function assignOrderForm(order) {
+  let deliverymen;
+  try {
+    ({ deliverymen } = await DAO.OrderDAO.findOrderOptions());
+  } catch (error) {
+    toast(error.message, 'error');
+    return;
+  }
+  if (tab !== 'orders') return;
+  const choices = deliverymen.filter(contact => contact.id !== order.deliverymanId);
+  if (!choices.length) {
+    toast('No other active deliveryman is available.', 'error');
+    return;
+  }
+
+  const form = document.createElement('form');
+  form.innerHTML = '<h3>Assign ' + esc(orderCode(order.id)) + '</h3>' +
+    '<div class="field"><label for="order-deliveryman">Deliveryman</label>' +
+    '<select id="order-deliveryman" required><option value="">Select a deliveryman</option>' +
+    orderContactOptions(choices, contact => contact.staffId?.trim() || 'No staff ID') + '</select></div>' +
+    '<div class="error-text" data-order-error role="alert"></div>' +
+    '<div class="modal-actions"><button type="button" class="btn secondary" data-order-cancel>Cancel</button>' +
+    '<button type="submit" class="btn primary">Assign</button></div>';
+  submitManagerOrderForm(form, async () => {
+    const deliverymanId = Number($('#order-deliveryman', form).value);
+    await DAO.OrderDAO.assignDeliveryman(order.id, deliverymanId, order.deliverymanId ?? null);
+    return 'Deliveryman assigned.';
+  });
+}
+
+function submitManagerOrderForm(form, save) {
+  const modal = openModal(form);
+  $('[data-order-cancel]', form).onclick = () => modal.close();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const button = $('button[type="submit"]', form);
+    if (button.disabled) return;
+    button.disabled = true;
+    const errorBox = $('[data-order-error]', form);
+    errorBox.textContent = '';
+    try {
+      const message = await save();
+      modal.close();
+      toast(message, 'success');
+      render();
+    } catch (error) {
+      errorBox.textContent = error.message;
+      if (error.status === 409 && tab === 'orders') render();
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 // =================== TAB 5: SALES REPORT (+ print / save as PDF) ===================
 function renderReport() {
   // 1. which orders are in the chosen period
-  const list = orders.filter(o => (!reportFrom || o.date >= reportFrom) && (!reportTo || o.date <= reportTo));
+  const invalidPeriod = reportFrom && reportTo && reportFrom > reportTo;
+  const list = invalidPeriod ? [] : orders.filter(o => (!reportFrom || o.date >= reportFrom) && (!reportTo || o.date <= reportTo));
   const delivered = list.filter(o => o.status === 'DELIVERED');
   const revenue = Math.round(delivered.reduce((s, o) => s + o.total, 0) * 100) / 100;
   const average = delivered.length ? revenue / delivered.length : 0;
@@ -326,18 +602,21 @@ function renderReport() {
   const colors = { PENDING: '#90a4ae', BEING_DELIVERED: '#ff9800', DELIVERED: '#1b9a3b' };
 
   // 3. best-selling products and sales per category (every order in the period)
-  const categoryOf = {};
-  products.forEach(p => { categoryOf[p.id] = p.category; });
-  const units = {}, byCategory = {};
-  list.forEach(o => o.items.forEach(i => {
-    units[i.name] = (units[i.name] || 0) + i.qty;
-    const cat = categoryOf[i.productId] || 'Other';
-    byCategory[cat] = (byCategory[cat] || 0) + i.qty * i.unitPrice;
+  const categoryOf = new Map(products.map(product => [product.id, product.category]));
+  const units = new Map();
+  const byCategory = new Map();
+  list.forEach(order => order.items.forEach(item => {
+    const product = units.get(item.productId) || { id: item.productId, name: item.name, qty: 0 };
+    product.qty += item.qty;
+    units.set(item.productId, product);
+    const category = categoryOf.get(item.productId) || 'Other';
+    const lineCents = item.qty * Math.round(item.unitPrice * 100);
+    byCategory.set(category, (byCategory.get(category) || 0) + lineCents);
   }));
-  const top = Object.entries(units).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  const topMax = top.length ? top[0][1] : 1;
-  const cats = Object.entries(byCategory).sort((a, b) => b[1] - a[1]);
-  const catMax = cats.length ? cats[0][1] : 1;
+  const top = [...units.values()].sort((a, b) => b.qty - a.qty || a.id - b.id).slice(0, 5);
+  const topMax = Math.max(1, top[0]?.qty ?? 0);
+  const cats = [...byCategory].sort((a, b) => b[1] - a[1]);
+  const catMax = Math.max(1, cats[0]?.[1] ?? 0);
 
   const period = (!reportFrom && !reportTo) ? 'All dates'
     : (reportFrom || 'the beginning') + '  to  ' + (reportTo || 'today');
@@ -353,8 +632,10 @@ function renderReport() {
         '<div class="field"><label>From</label><input id="rp-from" type="date" value="' + esc(reportFrom) + '"></div>' +
         '<div class="field"><label>To</label><input id="rp-to" type="date" value="' + esc(reportTo) + '"></div>' +
         '<button class="btn secondary" id="rp-clear">Clear dates</button>' +
-        '<button class="btn primary" id="rp-print">' + icon('printer') + 'Print / Save as PDF</button>' +
-      '</div></div>' +
+        '<button class="btn primary" id="rp-print"' + (invalidPeriod ? ' disabled' : '') + '>' +
+        icon('printer') + 'Print / Save as PDF</button>' +
+      '</div>' + (invalidPeriod ? '<p class="error-text" role="alert">The end date must be on or after the start date.</p>' : '') +
+      '</div>' +
     '</div>' +
 
     // ----- the report itself (this part is what gets printed) -----
@@ -374,20 +655,20 @@ function renderReport() {
         Object.entries(counts).map(([k, v]) => bar(statusLabel(k), String(v), v / maxCount * 100, colors[k])).join('') +
       '</div>' +
       '<div class="card" style="margin-top:16px"><div class="section-title">Best-selling products (units ordered)</div>' +
-        (top.length ? top.map(([k, v]) => bar(k, String(v), v / topMax * 100, 'var(--brand)')).join('')
+        (top.length ? top.map(product => bar(product.name + ' (#' + product.id + ')', String(product.qty), product.qty / topMax * 100, 'var(--brand)')).join('')
                     : '<div class="muted">No sales in this period.</div>') +
       '</div>' +
       '<div class="card" style="margin-top:16px"><div class="section-title">Sales by category (value ordered)</div>' +
-        (cats.length ? cats.map(([k, v]) => bar(k, money(v), v / catMax * 100, 'var(--brand-dark)')).join('')
+        (cats.length ? cats.map(([k, v]) => bar(k, money(v / 100), v / catMax * 100, 'var(--brand-dark)')).join('')
                      : '<div class="muted">No sales in this period.</div>') +
       '</div>' +
       '<div class="section-title" style="margin-top:20px">Orders in this period</div>' +
-      '<div class="table-wrap"><table><thead><tr><th>Order ID</th><th>Date</th><th>Customer</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>' +
-        (list.map(o => '<tr><td><b>' + esc(orderCode(o.id)) + '</b></td><td>' + esc(o.date) + '</td><td>' + esc(o.customerName) +
+      '<div class="table-wrap"><table><thead><tr><th>Order ID</th><th>Placed at</th><th>Customer</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>' +
+        (list.map(o => '<tr><td><b>' + esc(orderCode(o.id)) + '</b></td><td>' + esc(o.dateTime || o.date) + '</td><td>' + esc(o.customerName) +
           '</td><td class="num">' + money(o.total) + '</td><td>' + esc(statusLabel(o.status)) + '</td></tr>').join('')
           || '<tr><td colspan="5" class="empty">No orders in this period.</td></tr>') +
       '</tbody></table></div>' +
-      '<p class="legend">Revenue counts delivered orders only. The product and category charts count every order in the period.</p>' +
+      '<p class="legend">Revenue counts delivered orders only. The product and category charts count every order in the period, grouped by the current product category.</p>' +
     '</div>';
 
   $('#rp-from').onchange = e => { reportFrom = e.target.value; renderReport(); };

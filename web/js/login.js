@@ -1,15 +1,50 @@
 'use strict';
 
 // which page each role goes to (the role names are the ones stored in the database)
-const PAGES = { CUSTOMER: 'customer.html', MANAGER: 'manager.html', DELIVERYMAN: 'deliveryman.html' };
+const PAGES = { CUSTOMER: '/customer.html', MANAGER: '/manager.html', DELIVERYMAN: '/deliveryman.html', ADMIN: '/manager.html' };
 
-(function () {
-  // already logged in -> go straight to the right page
-  const s = getSession();
-  if (s && PAGES[s.role]) { location.href = PAGES[s.role]; return; }
+(async function () {
+  if (getSession()) {
+    try {
+      const user = await DAO.UserDAO.currentSession();
+      if (user && PAGES[user.role]) {
+        setSession(user);
+        location.replace(PAGES[user.role]);
+        return;
+      }
+    } catch {
+      // The login form remains available if the session check cannot reach the server.
+    }
+    sessionStorage.removeItem('groceryAccount');
+  }
 
   const loginForm = $('#login-form');
   const registerForm = $('#register-form');
+  $('label[for="r-pass"]').textContent = 'Password (at least 8 characters)';
+
+  for (const input of document.querySelectorAll('input[type="password"]')) {
+    const wrapper = document.createElement('div');
+    wrapper.style.position = 'relative';
+    input.before(wrapper);
+    wrapper.append(input);
+    input.style.paddingRight = '46px';
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn secondary small';
+    Object.assign(button.style, { position: 'absolute', inset: '2px 2px 2px auto', minWidth: '40px' });
+    button.setAttribute('aria-controls', input.id);
+    const target = input.id === 'r-confirm' ? ' confirmation password' : ' password';
+    button.setAttribute('aria-label', 'Show' + target);
+    button.textContent = 'Show';
+    button.addEventListener('click', () => {
+      const reveal = input.type === 'password';
+      input.type = reveal ? 'text' : 'password';
+      button.setAttribute('aria-label', (reveal ? 'Hide' : 'Show') + target);
+      button.textContent = reveal ? 'Hide' : 'Show';
+    });
+    wrapper.append(button);
+  }
 
   // show one form and hide the other
   function show(which) {
@@ -32,12 +67,21 @@ const PAGES = { CUSTOMER: 'customer.html', MANAGER: 'manager.html', DELIVERYMAN:
       $('#l-error').textContent = 'Please enter username and password.';
       return;
     }
+    const button = loginForm.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Signing in…';
+    $('#l-error').textContent = '';
     let user;
     try {
       user = await DAO.UserDAO.authenticate(username, password);
     } catch (ex) {
       $('#l-error').textContent = ex.message;        // e.g. account disabled
       return;
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
     }
     if (!user) {
       $('#l-error').textContent = 'Wrong username or password.';
@@ -64,8 +108,8 @@ const PAGES = { CUSTOMER: 'customer.html', MANAGER: 'manager.html', DELIVERYMAN:
     if (!/^\d{9,11}$/.test(phone)) {
       err.textContent = 'Phone must be 9-11 digits.'; return;
     }
-    if (pass.length < 4) {
-      err.textContent = 'Password must have at least 4 characters.'; return;
+    if (pass.length < 8) {
+      err.textContent = 'Password must have at least 8 characters.'; return;
     }
     if (pass !== confirm) {
       err.textContent = 'Passwords do not match.'; return;

@@ -80,7 +80,7 @@ public final class ManagerController {
                 return;
             }
 
-            int limit = "PUT".equals(method) ? ProductPhoto.MAX_REQUEST_BYTES : 8192;
+            int limit = "PUT".equals(method) || "POST".equals(method) ? ProductPhoto.MAX_REQUEST_BYTES : 8192;
             byte[] body = exchange.getRequestBody().readNBytes(limit + 1);
             if (body.length > limit) {
                 sendJson(exchange, 413, Map.of("message", "Product request is too large."));
@@ -138,6 +138,7 @@ public final class ManagerController {
                     return;
                 }
 
+                ProductPhoto.validate(request.image());
                 int productId = productDAO.insert(request);
                 sendJson(exchange, 201, Map.of("id", productId));
             } catch (JsonParseException e) {

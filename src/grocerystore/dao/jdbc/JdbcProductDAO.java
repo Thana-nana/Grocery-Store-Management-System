@@ -131,8 +131,8 @@ public class JdbcProductDAO implements ProductDAO {
         request.validate();
         LocalDate expiry = parseExpirationDate(request.expirationDate());
         String sql = """
-                INSERT INTO products (product_name, price, category_id, low_stock_threshold)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO products (product_name, price, category_id, low_stock_threshold, image_data)
+                VALUES (?, ?, ?, ?, ?)
                 """;
         try (var connection = connect()) {
             connection.setAutoCommit(false);
@@ -140,6 +140,8 @@ public class JdbcProductDAO implements ProductDAO {
                 int id;
                 try (var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                     bindProduct(statement, request);
+                    String image = request.image();
+                    statement.setString(5, image == null || image.isEmpty() ? null : image);
                     statement.executeUpdate();
                     try (var keys = statement.getGeneratedKeys()) {
                         if (!keys.next()) throw new SQLException("MySQL did not return a product ID.");
