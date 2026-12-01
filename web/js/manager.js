@@ -61,7 +61,7 @@ function productForm(p) {
     '<div class="field"><label>Price</label><input id="f-price" type="number" min="0" step="0.01" value="' + (p ? p.price : '') + '"></div>' +
     '<div class="field"><label>Quantity in stock</label><input id="f-qty" type="number" min="0" step="1" value="' + (p ? p.quantity : '') + '"></div>' +
     '<div class="field"><label>Low-stock threshold</label><input id="f-low" type="number" min="0" step="1" value="' + (p ? p.lowStockThreshold : 10) + '"></div>' +
-    '<div class="field"><label>Expiration date (leave empty if it never expires)</label><input id="f-exp" type="date" value="' + (p && p.expirationDate ? p.expirationDate : '') + '"></div>' +
+    '<div class="field"><label>Expiration date (leave empty if it never expires)</label><input id="f-exp" type="date" value="' + (p?.baseExpirationDate ?? '') + '"></div>' +
         '<div class="field"><label>Photo (optional)</label><input id="f-photo" type="file" accept="image/*">' +
       '<img class="photo-preview hidden" id="f-preview" alt="">' +
       '<button type="button" class="btn secondary small hidden" id="f-nophoto" style="margin-top:8px">Remove photo</button></div>' +
@@ -173,38 +173,103 @@ function renderCategories() {
 }
 
 // =================== TAB 3: STOCK ===================
+function formatStockDate(isoDate, fallback) {
+  return isoDate ? isoDate.split('-').reverse().join('/') : fallback;
+}
+
+function lotExpiryLabel(lot) {
+  const days = lot.daysUntilExpiry;
+  return {
+    EXPIRED: ['Expired', 'low'],
+    EXPIRES_TODAY: ['Expires today', 'soon'],
+    EXPIRING_SOON: ['Expiring soon (' + days + (days === 1 ? ' day)' : ' days)'), 'soon'],
+    WITHIN_DATE: ['OK', 'ok'],
+    NO_EXPIRY: ['No expiry', 'ok']
+  }[lot.expiryStatus] || ['Unavailable', ''];
+}
+
+function discardLotButton(productId, lot) {
+  return lot && lot.quantity > 0
+    ? '<button class="btn danger small" data-discard="' + lot.id + '" data-product="' + productId + '">Discard lot</button>'
+    : '';
+}
+
 function renderStock() {
-  const lowCount = products.filter(p => p.quantity <= p.lowStockThreshold).length;
-  const soonCount = products.filter(p => { const d = daysUntil(p.expirationDate); return d >= 0 && d <= 7; }).length;
-  const expiredCount = products.filter(p => daysUntil(p.expirationDate) < 0).length;
+  const lots = products.flatMap(product => product.batches || []).filter(lot => lot.quantity > 0);
+  const lowCount = products.filter(product => product.quantity <= product.lowStockThreshold).length;
+  const soonCount = lots.filter(lot => ['EXPIRING_SOON', 'EXPIRES_TODAY'].includes(lot.expiryStatus)).length;
+  const expiredCount = lots.filter(lot => lot.expiryStatus === 'EXPIRED').length;
+
   $('#content').innerHTML =
     '<div class="section-title">Stock monitoring</div>' +
     '<div class="stats">' +
-      '<div class="stat"><div class="muted">Low stock items</div><div class="stat-value" style="color:var(--danger)">' + lowCount + '</div></div>' +
-      '<div class="stat"><div class="muted">Expiring within 7 days</div><div class="stat-value" style="color:#ff9800">' + soonCount + '</div></div>' +
-      '<div class="stat"><div class="muted">Expired</div><div class="stat-value" style="color:var(--danger)">' + expiredCount + '</div></div>' +
+      '<div class="stat"><div class="muted">Low stock items</div><div class="stat-value">' + lowCount + '</div></div>' +
+      '<div class="stat"><div class="muted">Lots expiring within 7 days</div><div class="stat-value">' + soonCount + '</div></div>' +
+      '<div class="stat"><div class="muted">Expired lots</div><div class="stat-value">' + expiredCount + '</div></div>' +
     '</div>' +
-    '<div class="table-wrap"><table><thead><tr><th>Name</th><th class="num">Quantity</th><th class="num">Low-stock at</th><th>Expires</th><th>Last restocked</th><th>Status</th><th></th></tr></thead><tbody>' +
-    products.map(p => {
-      const st = stockState(p);
-      const label = { expired: 'Expired', low: 'Low stock', soon: 'Expiring soon', ok: 'OK' }[st];
-      const badge = st === 'expired' ? 'low' : st;
-      return '<tr class="' + (st === 'expired' || st === 'low' ? 'row-low' : st === 'soon' ? 'row-soon' : '') + '">' +
-        '<td><b>' + esc(p.name) + '</b></td><td class="num">' + p.quantity + '</td><td class="num">' + p.lowStockThreshold + '</td>' +
-        '<td>' + esc(p.expirationDate || 'Never') + '</td><td>' + esc(p.restockDate || '-') + '</td>' +
-        '<td><span class="badge ' + badge + '">' + label + '</span></td>' +
-        '<td><button class="btn primary small" data-restock="' + p.id + '">Restock</button></td></tr>';
-    }).join('') +
-    '</tbody></table></div>' +
-    '<p class="legend">Red = expired, or quantity at or below the low-stock level · Orange = expires within 7 days</p>';
+    '<div class="table-wrap"><table class="stock-table"><thead><tr><th>Name</th><th class="num">Quantity</th><th class="num">Low-stock at</th><th>Expires</th><th>Last restocked</th><th>Status</th><th>Product actions</th><th>Lot actions</th></tr></thead>' +
+    (products.map(p => {
+      const lots = [...(p.batches || [])].filter(lot => lot.quantity > 0).sort((a, b) => a.id - b.id);
+      const low = p.quantity <= p.lowStockThreshold;
+      const actions = '<button class="btn primary small" data-restock="' + p.id + '">Restock</button> ' +
+        '<button class="btn danger small" data-del="' + p.id + '">Delete</button>';
+      const rows = lots.length ? lots : [null];
+      const cells = rows.map((lot, index) => {
+        const first = index === 0;
+        const [label, badge] = lot ? lotExpiryLabel(lot) : ['No stock', 'ok'];
+        const lowWarning = first && low ? '<span class="badge low">Low stock</span> ' : '';
+        const rowClass = badge === 'low' || (first && low) ? 'row-low'
+          : badge === 'soon' ? 'row-soon' : '';
+        return '<tr class="' + rowClass + '">' +
+          '<td>' + (first ? '<b>' + esc(p.name) + '</b>'
+            : '<span class="stock-lot-branch" aria-hidden="true"></span>'
+              + '<span class="stock-lot-label">Another lot of ' + esc(p.name) + '</span>') + '</td>' +
+          '<td class="num"><b>' + (lot?.quantity ?? 0) + '</b></td>' +
+          '<td class="num">' + (first ? p.lowStockThreshold : '') + '</td>' +
+          '<td>' + esc(lot ? formatStockDate(lot.expirationDate, 'Never') : '—') + '</td>' +
+          '<td>' + esc(formatStockDate(lot?.restockDate, '—')) + '</td>' +
+          '<td>' + lowWarning + '<span class="badge ' + badge + '">' + esc(label) + '</span></td>' +
+          '<td class="stock-actions">' + (first ? actions : '') + '</td>' +
+          '<td class="stock-actions">' + discardLotButton(p.id, lot) + '</td></tr>';
+      }).join('');
+      return '<tbody>' + cells + '</tbody>';
+    }).join('') || '<tbody><tr><td colspan="8" class="empty">No products yet.</td></tr></tbody>') +
+    '</table></div>';
+
+  $$('[data-del]').forEach(button => button.onclick = async () => {
+    const product = products.find(item => item.id === Number(button.dataset.del));
+    if (!product || !await confirmDialog('Delete "' + product.name + '"?', 'Delete product', 'Delete')) return;
+    button.disabled = true;
+    try {
+      await DAO.ProductDAO.delete(product.id);
+      toast('Product deleted.', 'success');
+      render();
+    } catch (error) {
+      toast(error.message, 'error');
+      button.disabled = false;
+    }
+  });
   $$('[data-restock]').forEach(b => b.onclick = () => restockForm(products.find(p => p.id === Number(b.dataset.restock))));
+  $$('[data-discard]').forEach(b => b.onclick = async () => {
+    if (!await confirmDialog('Remove this lot from stock?', 'Discard lot', 'Discard lot')) return;
+    b.disabled = true;
+    try {
+      await DAO.ProductDAO.discardBatch(Number(b.dataset.product), Number(b.dataset.discard));
+      toast('Lot removed.', 'success');
+      render();
+    } catch (error) {
+      toast(error.message, 'error');
+      b.disabled = false;
+    }
+  });
 }
 
 function restockForm(p) {
   const wrap = document.createElement('div');
   wrap.innerHTML =
     '<h3>Restock ' + esc(p.name) + '</h3>' +
-    '<p>Now in stock: ' + p.quantity + '. The last-restocked date will be set to today.</p>' +
+    '<p>Sellable stock: ' + p.quantity + '</p>' +
+    '<div class="field"><label for="r-exp">Expiration date of new lot (leave empty if it never expires)</label><input id="r-exp" type="date"></div>' +
     '<div class="field"><label>Units to add</label><input id="r-qty" type="number" min="1" step="1" value="10"></div>' +
     '<div class="error-text" id="r-err"></div>' +
     '<div class="modal-actions"><button class="btn secondary" id="r-cancel">Cancel</button><button class="btn primary" id="r-save">Restock</button></div>';
@@ -213,7 +278,19 @@ function restockForm(p) {
   $('#r-save', wrap).onclick = async () => {
     const qty = Number($('#r-qty', wrap).value);
     if (!Number.isInteger(qty) || qty < 1) { $('#r-err', wrap).textContent = 'Enter a whole number of 1 or more.'; return; }
-    await DAO.ProductDAO.restock(p.id, qty);
+    const save = $('#r-save', wrap);
+    const errorBox = $('#r-err', wrap);
+    if (save.disabled) return;
+    save.disabled = true;
+    errorBox.textContent = '';
+    try {
+      await DAO.ProductDAO.restock(p.id, qty, $('#r-exp', wrap).value || null);
+    } catch (error) {
+      errorBox.textContent = error.message;
+      return;
+    } finally {
+      save.disabled = false;
+    }
     modal.close();
     toast(p.name + ' restocked (+' + qty + ').', 'success');
     render();

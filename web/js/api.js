@@ -119,18 +119,55 @@
     return { id: u.user_id, name: u.name, username: u.username, phone: u.phone_number,
              role: u.role, address: u.address, staffId: u.staff_id };
   }
-  // product + its category name + its inventory_batches row
+  // Older demo data stored expiry on the product, before restocks created separate lots.
+  const lotExpiry = (product, lot) => lot.expiration_date === undefined ? product.expiration_date : lot.expiration_date;
+  const stockLots = (db, product) => db.inventory_batches.filter(lot => lot.product_id === product.product_id);
+  const lotQuantity = lots => lots.reduce((total, lot) => total + lot.quantity, 0);
+
+  function sellableLots(product, lots) {
+    const today = todayStr();
+    return lots.filter(lot => !lotExpiry(product, lot) || lotExpiry(product, lot) >= today)
+      .sort((a, b) => (lotExpiry(product, a) || '9999-12-31').localeCompare(lotExpiry(product, b) || '9999-12-31') ||
+        a.batch_id - b.batch_id);
+  }
+
+  function reduceLots(lots, quantity) {
+    for (const lot of lots) {
+      const units = Math.min(lot.quantity, quantity);
+      lot.quantity -= units;
+      quantity -= units;
+      if (quantity === 0) break;
+    }
+  }
+
+  function lotDTO(product, lot) {
+    const expirationDate = lotExpiry(product, lot) || null;
+    const days = expirationDate === null ? null :
+      (Date.parse(expirationDate + 'T00:00:00Z') - Date.parse(todayStr() + 'T00:00:00Z')) / DAY;
+    let expiryStatus = 'NO_EXPIRY';
+    if (days < 0) expiryStatus = 'EXPIRED';
+    else if (days === 0) expiryStatus = 'EXPIRES_TODAY';
+    else if (days !== null) expiryStatus = days <= 7 ? 'EXPIRING_SOON' : 'WITHIN_DATE';
+    return { id: lot.batch_id, quantity: lot.quantity, expirationDate, restockDate: lot.restock_date,
+             daysUntilExpiry: days, expiryStatus };
+  }
+
   function productDTO(db, p) {
     const cat = db.categories.find(c => c.category_id === p.category_id);
-    const b = db.inventory_batches.find(x => x.product_id === p.product_id);
+    const lots = stockLots(db, p);
+    const available = sellableLots(p, lots);
+    const nextLot = available.find(lot => lot.quantity > 0);
+    const restockDates = lots.map(lot => lot.restock_date).filter(Boolean).sort();
     return {
       id: p.product_id, name: p.product_name, price: p.price,
-      expirationDate: p.expiration_date,                       // null = does not expire
+      expirationDate: nextLot ? lotExpiry(p, nextLot) : p.expiration_date,
+      baseExpirationDate: p.expiration_date,
       categoryId: p.category_id, category: cat ? cat.category_name : '',
-      quantity: b ? b.quantity : 0,
-      lowStockThreshold: b ? b.low_stock_threshold : 10,
-            restockDate: b ? b.restock_date : null,                  // last restock
-      image: p.image_url || null                               // products.image_url
+      quantity: lotQuantity(available),
+      lowStockThreshold: p.low_stock_threshold ?? lots[0]?.low_stock_threshold ?? 10,
+      restockDate: restockDates.at(-1) || null,
+      image: p.image_url || null,
+      batches: lots.map(lot => lotDTO(p, lot))
     };
   }
   // order + customer name + deliveryman name + its order_items
@@ -189,7 +226,7 @@
       return db.products.filter(p => p.product_name.toLowerCase().includes(k)).map(p => productDTO(db, p));
     },
     // p = { name, price, categoryId, expirationDate|null, quantity, lowStockThreshold }
-    // creates the product AND its single inventory_batches row
+    // creates the product and its initial inventory batch
     async insert(p) {
       const db = read();
       const id = take(db, 'product_id');
@@ -204,12 +241,22 @@
     async update(p) {
       const db = read();
       const row = db.products.find(x => x.product_id === p.id);
-      const batch = db.inventory_batches.find(x => x.product_id === p.id);
       if (!row) throw new Error('Product not found.');
+      const lots = stockLots(db, row);
+      const available = sellableLots(row, lots);
+      const difference = p.quantity - lotQuantity(available);
       row.product_name = p.name; row.price = p.price;
             row.category_id = p.categoryId; row.expiration_date = p.expirationDate || null;
       if (p.image !== undefined) row.image_url = p.image || null;   // undefined = keep old photo
-      if (batch) { batch.quantity = p.quantity; batch.low_stock_threshold = p.lowStockThreshold; }
+      row.low_stock_threshold = p.lowStockThreshold;
+      if (difference < 0) reduceLots(available, -difference);
+      if (difference > 0) {
+        const initialBatch = lots.find(lot => lot.expiration_date === undefined);
+        if (initialBatch && available.includes(initialBatch)) initialBatch.quantity += difference;
+        else db.inventory_batches.push({ batch_id: take(db, 'batch_id'), product_id: p.id,
+          quantity: difference, expiration_date: p.expirationDate || null,
+          low_stock_threshold: p.lowStockThreshold, restock_date: todayStr() });
+      }
       write(db);
     },
     // FK rule: a product that appears in an order cannot be deleted (RESTRICT).
@@ -223,13 +270,26 @@
       db.inventory_batches = db.inventory_batches.filter(x => x.product_id !== id);
       write(db);
     },
-    // Manager.restock(): add units and record today as the restock date
-    async restock(id, addQuantity) {
+    async restock(id, quantity, expirationDate) {
       const db = read();
-      const b = db.inventory_batches.find(x => x.product_id === id);
-      if (!b) throw new Error('Product not found.');
-      b.quantity += addQuantity;
-      b.restock_date = todayStr();
+      const product = db.products.find(row => row.product_id === id);
+      if (!product) throw new Error('Product not found.');
+      if (!Number.isInteger(quantity) || quantity < 1) throw new Error('Enter a whole number of 1 or more.');
+      if (expirationDate && expirationDate < todayStr()) throw new Error('This lot has already expired.');
+      db.inventory_batches.push({
+        batch_id: take(db, 'batch_id'), product_id: id, quantity,
+        low_stock_threshold: productDTO(db, product).lowStockThreshold,
+        expiration_date: expirationDate || null, restock_date: todayStr()
+      });
+      write(db);
+    },
+    async discardBatch(productId, batchId) {
+      const db = read();
+      const batch = db.inventory_batches.find(lot => lot.product_id === productId && lot.batch_id === batchId);
+      if (!batch || batch.quantity === 0) throw new Error('Lot is no longer available.');
+      const product = db.products.find(row => row.product_id === productId);
+      if (product) product.low_stock_threshold ??= productDTO(db, product).lowStockThreshold;
+      db.inventory_batches = db.inventory_batches.filter(lot => lot !== batch);
       write(db);
     },
 
@@ -273,15 +333,13 @@
       const lines = order.items.map(it => {
         const p = db.products.find(x => x.product_id === it.productId);
         if (!p) throw new Error('That product no longer exists.');
-        if (p.expiration_date && p.expiration_date < todayStr())
-          throw new Error(p.product_name + ' is expired and cannot be ordered.');
-        const b = db.inventory_batches.find(x => x.product_id === p.product_id);
-        const available = b ? b.quantity : 0;
+        const lots = sellableLots(p, stockLots(db, p));
+        const available = lotQuantity(lots);
         if (it.qty > available) throw new InsufficientStockError(p.product_name, available);
-        return { p, b, qty: it.qty };
+        reduceLots(lots, it.qty);
+        return { p, qty: it.qty };
       });
 
-      lines.forEach(l => { l.b.quantity -= l.qty; });
       const id = take(db, 'order_id');
       const total = round2(lines.reduce((s, l) => s + l.p.price * l.qty, 0));
       db.orders.push({
