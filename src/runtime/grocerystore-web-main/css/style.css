@@ -192,6 +192,19 @@ label { display: block; font-size: 13px; font-weight: 600; color: #455a64; margi
 .modal h3 { margin: 0 0 10px; color: var(--brand-dark); }
 .modal p { margin: 0 0 18px; line-height: 1.5; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.modal.product-editor-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+}
+.product-editor { display: flex; flex-direction: column; min-height: 0; }
+.product-editor h3 { margin: 0; padding: 20px 24px 10px; }
+.product-editor-fields { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px; }
+.product-editor-footer { flex: none; padding: 12px 24px 18px; border-top: 1px solid #e8edf0; }
+.product-editor-footer .error-text:empty { display: none; }
 .toasts { position: fixed; top: 76px; right: 20px; z-index: 200; display: flex; flex-direction: column; gap: 10px; }
 .toast {
   background: #263238; color: #fff; padding: 12px 18px; border-radius: 10px; max-width: 340px;

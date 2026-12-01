@@ -153,10 +153,12 @@ function bindDeleteButtons() {
 // one dialog used for both Add (p = null) and Edit (p = the product)
 function productForm(p) {
   const wrap = document.createElement('div');
+  wrap.className = 'product-editor';
   const options = categories.map(c =>
     '<option value="' + c.id + '"' + (p && p.categoryId === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('');
   wrap.innerHTML =
     '<h3>' + (p ? 'Edit product' : 'Add product') + '</h3>' +
+    '<div class="product-editor-fields">' +
     '<div class="field"><label>Name</label><input id="f-name" value="' + esc(p ? p.name : '') + '"></div>' +
     '<div class="field"><label>Category</label><select id="f-cat">' + options + '</select></div>' +
     '<div class="field"><label>Price</label><input id="f-price" type="number" min="0" step="0.01" value="' + (p ? p.price : '') + '"></div>' +
@@ -167,9 +169,11 @@ function productForm(p) {
       '<img class="product-photo-preview hidden" id="f-preview" alt="Product photo preview">' +
       '<button type="button" class="btn secondary small hidden" id="f-remove-photo">Remove photo</button></div>' :
       '<div class="field"><label>Expiration date of initial lot</label><input id="f-exp" type="date"></div>') +
-    '<div class="error-text" id="f-err"></div>' +
-    '<div class="modal-actions"><button class="btn secondary" id="f-cancel">Cancel</button><button class="btn primary" id="f-save">Save</button></div>';
+    '</div><div class="product-editor-footer">' +
+    '<div class="error-text" id="f-err" role="status"></div>' +
+    '<div class="modal-actions"><button class="btn secondary" id="f-cancel">Cancel</button><button class="btn primary" id="f-save">Save</button></div></div>';
   const modal = openModal(wrap);
+  modal.card.classList.add('product-editor-modal');
   $('#f-cancel', wrap).onclick = () => modal.close();
   let image;
   let readingPhoto = false;
