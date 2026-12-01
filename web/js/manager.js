@@ -114,7 +114,9 @@ async function render(reason = 'mutation') {
 function renderProducts() {
   $('#content').innerHTML =
     '<div class="section-title">Products</div>' +
-    '<div class="table-wrap"><table><thead><tr><th><button type="button" class="sort-button" id="sort-products-id" aria-label="Sort products by ID" aria-sort="' + (productIdDescending ? 'descending' : 'ascending') + '">ID ' + (productIdDescending ? '↓' : '↑') + '</button></th><th>Name</th><th>Category</th><th class="num">Price</th><th class="num">Quantity</th><th>Expires</th><th></th></tr></thead><tbody>' +
+    '<div class="table-wrap"><table><thead><tr><th aria-sort="' + (productIdDescending ? 'descending' : 'ascending') + '">' +
+    '<button type="button" id="sort-products-id" aria-label="Sort products by ID">ID ' + (productIdDescending ? '↓' : '↑') +
+    '</button></th><th>Name</th><th>Category</th><th class="num">Price</th><th class="num">Quantity</th><th>Expires</th><th></th></tr></thead><tbody>' +
     ([...products].sort((a, b) => productIdDescending ? b.id - a.id : a.id - b.id).map(p =>
       '<tr><td>' + p.id + '</td><td>' +
       (p.image ? '<img class="thumb" src="' + esc(p.image) + '" alt="" loading="lazy">' : '') +
@@ -128,7 +130,16 @@ function renderProducts() {
     '<div class="form-row"><button class="btn primary" id="add-product">+ Add product</button></div>';
 
   $('#add-product').onclick = () => productForm(null);
-  $('#sort-products-id').onclick = () => { productIdDescending = !productIdDescending; renderProducts(); };
+  const sortButton = $('#sort-products-id');
+  Object.assign(sortButton.style, {
+    background: 'transparent', border: '0', padding: '0', color: 'inherit',
+    font: 'inherit', cursor: 'pointer'
+  });
+  sortButton.onclick = () => {
+    productIdDescending = !productIdDescending;
+    renderProducts();
+    $('#sort-products-id').focus();
+  };
   $$('[data-edit]').forEach(b => b.onclick = () => productForm(products.find(p => p.id === Number(b.dataset.edit))));
   bindDeleteButtons();
 }

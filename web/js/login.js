@@ -21,6 +21,11 @@ const PAGES = { CUSTOMER: '/customer.html', MANAGER: '/manager.html', DELIVERYMA
   const loginForm = $('#login-form');
   const registerForm = $('#register-form');
   $('label[for="r-pass"]').textContent = 'Password (at least 8 characters)';
+  const eyeIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">' +
+    '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/>';
+  const revealStyle = document.createElement('style');
+  revealStyle.textContent = 'input[data-password-toggle]::-ms-reveal { display: none; }';
+  document.head.append(revealStyle);
 
   for (const input of document.querySelectorAll('input[type="password"]')) {
     const wrapper = document.createElement('div');
@@ -28,20 +33,24 @@ const PAGES = { CUSTOMER: '/customer.html', MANAGER: '/manager.html', DELIVERYMA
     input.before(wrapper);
     wrapper.append(input);
     input.style.paddingRight = '46px';
+    input.setAttribute('data-password-toggle', '');
 
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'btn secondary small';
-    Object.assign(button.style, { position: 'absolute', inset: '2px 2px 2px auto', minWidth: '40px' });
+    Object.assign(button.style, {
+      position: 'absolute', inset: '2px 2px 2px auto', width: '42px', padding: '0',
+      display: 'grid', placeItems: 'center', background: 'transparent', border: '0',
+      color: '#455a64', cursor: 'pointer'
+    });
     button.setAttribute('aria-controls', input.id);
     const target = input.id === 'r-confirm' ? ' confirmation password' : ' password';
     button.setAttribute('aria-label', 'Show' + target);
-    button.textContent = 'Show';
+    button.innerHTML = eyeIcon + '</svg>';
     button.addEventListener('click', () => {
       const reveal = input.type === 'password';
       input.type = reveal ? 'text' : 'password';
       button.setAttribute('aria-label', (reveal ? 'Hide' : 'Show') + target);
-      button.textContent = reveal ? 'Hide' : 'Show';
+      button.innerHTML = eyeIcon + (reveal ? '<path d="M4 4l16 16"/>' : '') + '</svg>';
     });
     wrapper.append(button);
   }
