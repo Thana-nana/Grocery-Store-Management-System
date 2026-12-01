@@ -3,6 +3,8 @@ Java OOP project for module Object-Oriented Programming in Java, Vietnamese-Germ
 
 A grocery store system for three kinds of users: customers who search for products and place orders, managers who control products, stock, orders and sales reports, and deliverymen who carry out deliveries.
 
+[Open the live Grocery Store website on Railway](https://secure-perception-production.up.railway.app/)
+
 ## Features
 
 - **Customer:** register and log in, search and view products, manage a shopping cart, place an order, track order status
