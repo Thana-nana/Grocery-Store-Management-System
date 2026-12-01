@@ -419,12 +419,6 @@ function lotExpiryLabel(lot) {
   }[lot.expiryStatus] || ['Unavailable', ''];
 }
 
-function discardLotButton(productId, lot) {
-  return lot && lot.quantity > 0
-    ? '<button class="btn danger small" data-discard="' + lot.id + '" data-product="' + productId + '">Discard lot</button>'
-    : '';
-}
-
 function renderStock() {
   const lots = products.flatMap(product => product.batches || []).filter(lot => lot.quantity > 0);
   const lowCount = products.filter(product => product.quantity <= product.lowStockThreshold).length;
@@ -438,9 +432,9 @@ function renderStock() {
       '<div class="stat"><div class="muted">Lots expiring within 7 days</div><div class="stat-value">' + soonCount + '</div></div>' +
       '<div class="stat"><div class="muted">Expired lots</div><div class="stat-value">' + expiredCount + '</div></div>' +
     '</div>' +
-    '<div class="table-wrap"><table class="stock-table"><thead><tr><th>Name</th><th class="num">Quantity</th><th class="num">Low-stock at</th><th>Expires</th><th>Last restocked</th><th>Status</th><th>Product actions</th><th>Lot actions</th></tr></thead>' +
+    '<div class="table-wrap"><table class="stock-table"><thead><tr><th>Name</th><th class="num">Quantity</th><th class="num">Low-stock at</th><th>Expires</th><th>Last restocked</th><th>Status</th><th>Product actions</th></tr></thead>' +
     (products.map(p => {
-      const lots = [...(p.batches || [])].filter(lot => lot.quantity > 0).sort((a, b) => a.id - b.id);
+      const lots = (p.batches || []).filter(lot => lot.quantity > 0);
       const low = p.quantity <= p.lowStockThreshold;
       const actions = '<button class="btn primary small" data-restock="' + p.id + '">Restock</button> ' +
         '<button class="btn danger small" data-del="' + p.id + '">Delete</button>';
@@ -460,27 +454,14 @@ function renderStock() {
           '<td>' + esc(lot ? formatStockDate(lot.expirationDate, 'Never') : '—') + '</td>' +
           '<td>' + esc(formatStockDate(lot?.restockDate, '—')) + '</td>' +
           '<td>' + lowWarning + '<span class="badge ' + badge + '">' + esc(label) + '</span></td>' +
-          '<td class="stock-actions">' + (first ? actions : '') + '</td>' +
-          '<td class="stock-actions">' + discardLotButton(p.id, lot) + '</td></tr>';
+          '<td class="stock-actions">' + (first ? actions : '') + '</td></tr>';
       }).join('');
       return '<tbody>' + cells + '</tbody>';
-    }).join('') || '<tbody><tr><td colspan="8" class="empty">No products yet.</td></tr></tbody>') +
+    }).join('') || '<tbody><tr><td colspan="7" class="empty">No products yet.</td></tr></tbody>') +
     '</table></div>';
 
   bindDeleteButtons();
   $$('[data-restock]').forEach(b => b.onclick = () => restockForm(products.find(p => p.id === Number(b.dataset.restock))));
-  $$('[data-discard]').forEach(b => b.onclick = async () => {
-    if (!await confirmDialog('Remove this lot from stock?', 'Discard lot', 'Discard lot')) return;
-    b.disabled = true;
-    try {
-      await DAO.ProductDAO.discardBatch(Number(b.dataset.product), Number(b.dataset.discard));
-      toast('Lot removed.', 'success');
-      render();
-    } catch (error) {
-      toast(error.message, 'error');
-      b.disabled = false;
-    }
-  });
 }
 
 function restockForm(p) {

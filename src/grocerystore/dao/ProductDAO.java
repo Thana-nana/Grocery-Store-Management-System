@@ -13,7 +13,6 @@ public interface ProductDAO {
     boolean update(int id, CreateProductRequest request);
     boolean updateStock(int productId, int quantity, String expirationDate);
     boolean delete(int id);
-    boolean discardBatch(int productId, int batchId);
     List<Category> findCategories();
     void insertCategory(String name, String description);
     boolean deleteCategory(int id, Integer replacementId, String replacementName);

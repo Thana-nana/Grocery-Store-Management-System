@@ -65,13 +65,6 @@
     findManagerCatalog() {
       return managerProductRequest('/api/manager/products', { signal: AbortSignal.timeout(20000) });
     },
-    discardBatch(id, batchId) {
-      return managerProductRequest('/api/manager/batches', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, batchId })
-      });
-    },
         async findCatalog() {
       const response = await fetch('/api/products');
 

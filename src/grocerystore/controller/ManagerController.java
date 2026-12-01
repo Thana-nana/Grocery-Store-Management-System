@@ -32,25 +32,22 @@ public final class ManagerController {
         server.createContext("/api/manager/orders", this::handleOrders);
         server.createContext("/api/manager/order-options", this::handleOrders);
         server.createContext("/api/manager/products", this::handleProducts);
-        server.createContext("/api/manager/batches", this::handleProducts);
         server.createContext("/api/manager/categories", this::handleCategories);
     }
 
     private record UpdateRequest(int id, CreateProductRequest product) {}
     private record RestockRequest(int id, int quantity, String expirationDate) {}
-    private record RemovalRequest(int id, Integer batchId) {}
+    private record RemovalRequest(int id) {}
 
     private void handleProducts(HttpExchange exchange) throws IOException {
         try (exchange) {
-            String path = exchange.getRequestURI().getPath();
-            boolean batchRoute = "/api/manager/batches".equals(path);
-            if (!"/api/manager/products".equals(path) && !batchRoute) {
+            if (!"/api/manager/products".equals(exchange.getRequestURI().getPath())) {
                 sendJson(exchange, 404, Map.of("message", "Not found."));
                 return;
             }
 
             String method = exchange.getRequestMethod();
-            String allowed = batchRoute ? "DELETE" : "GET, POST, PUT, PATCH, DELETE";
+            String allowed = "GET, POST, PUT, PATCH, DELETE";
             if (!java.util.Arrays.asList(allowed.split(", ")).contains(method)) {
                 exchange.getResponseHeaders().set("Allow", allowed);
                 sendJson(exchange, 405, Map.of("message", "Method not allowed."));
@@ -91,17 +88,14 @@ public final class ManagerController {
                 String json = new String(body, StandardCharsets.UTF_8);
                 if ("DELETE".equals(method)) {
                     RemovalRequest removal = gson.fromJson(json, RemovalRequest.class);
-                    if (removal == null || removal.id() <= 0
-                            || (batchRoute && (removal.batchId() == null || removal.batchId() <= 0))) {
-                        sendJson(exchange, 400, Map.of("message", "Enter a valid product or lot ID."));
+                    if (removal == null || removal.id() <= 0) {
+                        sendJson(exchange, 400, Map.of("message", "Enter a valid product ID."));
                         return;
                     }
-                    boolean removed = batchRoute
-                            ? productDAO.discardBatch(removal.id(), removal.batchId())
-                            : productDAO.delete(removal.id());
+                    boolean removed = productDAO.delete(removal.id());
                     sendJson(exchange, removed ? 200 : 404, Map.of(
-                            "message", removed ? (batchRoute ? "Lot removed." : "Product deleted from the active catalog.")
-                                    : "That product or lot is no longer available."));
+                            "message", removed ? "Product deleted from the active catalog."
+                                    : "That product is no longer available."));
                     return;
                 }
 

@@ -108,7 +108,7 @@ public class JdbcProductDAO implements ProductDAO {
                        restock_date, DATEDIFF(expiration_date, CURRENT_DATE) AS days_until_expiry
                 FROM inventory_batches
                 WHERE discarded_at IS NULL
-                ORDER BY product_id, batch_id DESC
+                ORDER BY product_id, restock_date, batch_id
                 """;
         var batches = new HashMap<Integer, List<InventoryBatch>>();
         try (var statement = connection.prepareStatement(sql);
@@ -131,8 +131,8 @@ public class JdbcProductDAO implements ProductDAO {
         request.validate();
         LocalDate expiry = parseExpirationDate(request.expirationDate());
         String sql = """
-                INSERT INTO products (product_name, price, category_id, low_stock_threshold, image_data)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO products (product_name, price, category_id, low_stock_threshold, image_data, expiration_date)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """;
         try (var connection = connect()) {
             connection.setAutoCommit(false);
@@ -142,6 +142,7 @@ public class JdbcProductDAO implements ProductDAO {
                     bindProduct(statement, request);
                     String image = request.image();
                     statement.setString(5, image == null || image.isEmpty() ? null : image);
+                    statement.setObject(6, expiry, Types.DATE);
                     statement.executeUpdate();
                     try (var keys = statement.getGeneratedKeys()) {
                         if (!keys.next()) throw new SQLException("MySQL did not return a product ID.");
@@ -250,35 +251,6 @@ public class JdbcProductDAO implements ProductDAO {
         try (var connection = connect(); var statement = connection.prepareStatement(sql)) {
             statement.setInt(1, id);
             return statement.executeUpdate() == 1;
-        } catch (SQLException e) {
-            throw productWriteError(e);
-        }
-    }
-
-    public boolean discardBatch(int productId, int batchId) {
-        String sql = """
-                UPDATE inventory_batches SET discarded_at = CURRENT_TIMESTAMP
-                WHERE product_id = ? AND batch_id = ? AND discarded_at IS NULL AND quantity > 0
-                """;
-        try (var connection = connect()) {
-            connection.setAutoCommit(false);
-            try {
-                if (!lockActiveProduct(connection, productId)) {
-                    connection.rollback();
-                    return false;
-                }
-                boolean removed;
-                try (var statement = connection.prepareStatement(sql)) {
-                    statement.setInt(1, productId);
-                    statement.setInt(2, batchId);
-                    removed = statement.executeUpdate() == 1;
-                }
-                connection.commit();
-                return removed;
-            } catch (SQLException | RuntimeException e) {
-                rollback(connection, e);
-                throw e;
-            }
         } catch (SQLException e) {
             throw productWriteError(e);
         }

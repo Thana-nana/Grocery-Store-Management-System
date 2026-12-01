@@ -100,7 +100,7 @@ public class JdbcOrderDAO implements OrderDAO {
                 SELECT batch_id, quantity FROM inventory_batches
                 WHERE product_id = ? AND quantity > 0 AND discarded_at IS NULL
                   AND (expiration_date IS NULL OR expiration_date >= CURRENT_DATE)
-                ORDER BY expiration_date IS NULL, expiration_date, batch_id
+                ORDER BY restock_date, batch_id
                 FOR UPDATE
                 """;
         String update = "UPDATE inventory_batches SET quantity = quantity - ? WHERE batch_id = ?";
