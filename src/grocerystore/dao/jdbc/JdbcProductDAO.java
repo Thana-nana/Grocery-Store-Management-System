@@ -43,7 +43,7 @@ public class JdbcProductDAO implements ProductDAO {
 
     private List<Product> readProducts(boolean manager) {
         String sql = """
-                SELECT p.product_id, p.product_name, p.price, p.category_id, c.category_name,
+                SELECT p.product_id, p.product_name, p.price, p.category_id, c.category_name, p.image_data,
                        p.active, p.low_stock_threshold, COALESCE(i.available, 0) AS quantity,
                        COALESCE(i.on_hand, 0) AS total_quantity, i.last_restock,
                        CASE WHEN i.available > 0 THEN i.next_expiry ELSE i.last_expiry END AS expiry
@@ -90,7 +90,7 @@ public class JdbcProductDAO implements ProductDAO {
                                 rows.getInt("low_stock_threshold"), rows.getString("last_restock"),
                                 days, Product.ExpiryStatus.fromDays(days), rows.getBoolean("active"),
                                 rows.getLong("total_quantity"),
-                                List.copyOf(batches.getOrDefault(id, List.of()))
+                                List.copyOf(batches.getOrDefault(id, List.of())), rows.getString("image_data")
                         ));
                     }
                 }
@@ -163,12 +163,16 @@ public class JdbcProductDAO implements ProductDAO {
     public boolean update(int id, CreateProductRequest request) {
         request.validate();
         String sql = """
-                UPDATE products SET product_name = ?, price = ?, category_id = ?, low_stock_threshold = ?
+                UPDATE products SET product_name = ?, price = ?, category_id = ?, low_stock_threshold = ?,
+                    image_data = CASE WHEN ? THEN ? ELSE image_data END
                 WHERE product_id = ? AND active = TRUE
                 """;
         try (var connection = connect(); var statement = connection.prepareStatement(sql)) {
             bindProduct(statement, request);
-            statement.setInt(5, id);
+            String image = request.image();
+            statement.setBoolean(5, image != null);
+            statement.setString(6, image == null || image.isEmpty() ? null : image);
+            statement.setInt(7, id);
             if (statement.executeUpdate() > 0) return true;
             try (var lookup = connection.prepareStatement(
                     "SELECT 1 FROM products WHERE product_id = ? AND active = TRUE")) {

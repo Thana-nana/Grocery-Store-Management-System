@@ -4,6 +4,7 @@ import grocerystore.dao.OrderDAO;
 import grocerystore.dao.ProductDAO;
 import grocerystore.dao.jdbc.JdbcProductDAO;
 import grocerystore.model.product.CreateProductRequest;
+import grocerystore.model.product.ProductPhoto;
 import grocerystore.model.product.Product;
 
 import com.google.gson.Gson;
@@ -79,8 +80,9 @@ public final class ManagerController {
                 return;
             }
 
-            byte[] body = exchange.getRequestBody().readNBytes(8193);
-            if (body.length > 8192) {
+            int limit = "PUT".equals(method) ? ProductPhoto.MAX_REQUEST_BYTES : 8192;
+            byte[] body = exchange.getRequestBody().readNBytes(limit + 1);
+            if (body.length > limit) {
                 sendJson(exchange, 413, Map.of("message", "Product request is too large."));
                 return;
             }
@@ -119,10 +121,13 @@ public final class ManagerController {
                     UpdateRequest update = gson.fromJson(json, UpdateRequest.class);
                     if (update == null || update.id() <= 0 || update.product() == null) {
                         sendJson(exchange, 400, Map.of("message", "Enter valid product details and ID."));
-                    } else if (productDAO.update(update.id(), update.product())) {
-                        sendJson(exchange, 200, Map.of("id", update.id()));
                     } else {
-                        sendJson(exchange, 404, Map.of("message", "Product not found."));
+                        ProductPhoto.validate(update.product().image());
+                        if (productDAO.update(update.id(), update.product())) {
+                            sendJson(exchange, 200, Map.of("id", update.id()));
+                        } else {
+                            sendJson(exchange, 404, Map.of("message", "Product not found."));
+                        }
                     }
                     return;
                 }

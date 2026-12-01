@@ -116,7 +116,9 @@ function renderProducts() {
     '<div class="section-title">Products</div>' +
     '<div class="table-wrap"><table><thead><tr><th><button type="button" class="sort-button" id="sort-products-id" aria-label="Sort products by ID" aria-sort="' + (productIdDescending ? 'descending' : 'ascending') + '">ID ' + (productIdDescending ? '↓' : '↑') + '</button></th><th>Name</th><th>Category</th><th class="num">Price</th><th class="num">Quantity</th><th>Expires</th><th></th></tr></thead><tbody>' +
     ([...products].sort((a, b) => productIdDescending ? b.id - a.id : a.id - b.id).map(p =>
-      '<tr><td>' + p.id + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.category) + '</td>' +
+      '<tr><td>' + p.id + '</td><td>' +
+      (p.image ? '<img class="product-thumb" src="' + esc(p.image) + '" alt="" loading="lazy">' : '') +
+      esc(p.name) + '</td><td>' + esc(p.category) + '</td>' +
       '<td class="num">' + money(p.price) + '</td><td class="num">' + p.quantity + '</td>' +
       '<td>' + esc(p.expirationDate || 'Never') + '</td>' +
       '<td><button class="btn secondary small" data-edit="' + p.id + '">Edit</button> ' +
@@ -160,12 +162,64 @@ function productForm(p) {
     '<div class="field"><label>Price</label><input id="f-price" type="number" min="0" step="0.01" value="' + (p ? p.price : '') + '"></div>' +
     '<div class="field"><label>Quantity in stock</label><input id="f-qty" type="number" min="0" step="1" value="' + (p ? p.quantity : '') + '"' + (p ? ' readonly' : '') + '></div>' +
     '<div class="field"><label>Low-stock threshold</label><input id="f-low" type="number" min="0" step="1" value="' + (p ? p.lowStockThreshold : 10) + '"></div>' +
-    (p ? '' : '<div class="field"><label>Expiration date of initial lot</label><input id="f-exp" type="date"></div>') +
+    (p ? '<div class="field"><label for="f-photo">Photo (optional)</label>' +
+      '<input id="f-photo" type="file" accept="image/jpeg,image/png,image/webp">' +
+      '<img class="product-photo-preview hidden" id="f-preview" alt="Product photo preview">' +
+      '<button type="button" class="btn secondary small hidden" id="f-remove-photo">Remove photo</button></div>' :
+      '<div class="field"><label>Expiration date of initial lot</label><input id="f-exp" type="date"></div>') +
     '<div class="error-text" id="f-err"></div>' +
     '<div class="modal-actions"><button class="btn secondary" id="f-cancel">Cancel</button><button class="btn primary" id="f-save">Save</button></div>';
   const modal = openModal(wrap);
   $('#f-cancel', wrap).onclick = () => modal.close();
+  let image;
+  let readingPhoto = false;
+  if (p) {
+    const input = $('#f-photo', wrap);
+    const preview = $('#f-preview', wrap);
+    const remove = $('#f-remove-photo', wrap);
+    const errorBox = $('#f-err', wrap);
+    let generation = 0;
+    const showPhoto = value => {
+      if (value) preview.src = value;
+      else preview.removeAttribute('src');
+      preview.classList.toggle('hidden', !value);
+      remove.classList.toggle('hidden', !value);
+    };
+    showPhoto(p.image);
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      const selection = ++generation;
+      readingPhoto = true;
+      errorBox.textContent = '';
+      try {
+        const resized = await resizeProductPhoto(file);
+        if (selection !== generation) return;
+        image = resized;
+        showPhoto(image);
+      } catch (error) {
+        if (selection === generation) {
+          errorBox.textContent = error.message;
+          input.value = '';
+        }
+      } finally {
+        if (selection === generation) readingPhoto = false;
+      }
+    };
+    remove.onclick = () => {
+      generation++;
+      readingPhoto = false;
+      image = '';
+      input.value = '';
+      errorBox.textContent = '';
+      showPhoto(null);
+    };
+  }
   $('#f-save', wrap).onclick = async () => {
+    if (readingPhoto) {
+      $('#f-err', wrap).textContent = 'Wait until the photo preview is ready.';
+      return;
+    }
     const name = $('#f-name', wrap).value.trim();
     const categoryId = Number($('#f-cat', wrap).value);
     const priceText = $('#f-price', wrap).value.trim();
@@ -186,7 +240,7 @@ function productForm(p) {
     err.textContent = '';
 
     try {
-      if (p) await DAO.ProductDAO.update(Object.assign({ id: p.id }, data));
+      if (p) await DAO.ProductDAO.update({ id: p.id, ...data, image });
       else await DAO.ProductDAO.insert(data);
     } catch (error) {
       err.textContent = error.message;
@@ -199,6 +253,33 @@ function productForm(p) {
     toast('Product saved.', 'success');
     render();
   };
+}
+
+async function resizeProductPhoto(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+  if (file.size > 10 * 1024 * 1024) throw new Error('Choose an image smaller than 10 MB.');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('Could not read that image.');
+  }
+  try {
+    const limit = 400;
+    const scale = Math.min(1, limit / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } finally {
+    bitmap.close();
+  }
 }
 
 // =================== TAB 2: CATEGORIES ===================

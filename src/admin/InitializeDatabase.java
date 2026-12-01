@@ -56,6 +56,17 @@ public final class InitializeDatabase {
             }
             if (!hasDeletedAt) statement.executeUpdate("ALTER TABLE accounts ADD COLUMN deleted_at TIMESTAMP NULL DEFAULT NULL");
             migrateAccountUniqueness(conn);
+            boolean hasProductImage;
+            try (var columns = statement.executeQuery("""
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = DATABASE() AND table_name = 'products'
+                      AND column_name = 'image_data'
+                    """)) {
+                hasProductImage = columns.next();
+            }
+            if (!hasProductImage) {
+                statement.executeUpdate("ALTER TABLE products ADD COLUMN image_data MEDIUMTEXT NULL");
+            }
             statement.executeUpdate("DROP VIEW IF EXISTS staff_directory, customer_directory");
             for (String table : new String[]{"users", "staff"}) {
                 boolean view;

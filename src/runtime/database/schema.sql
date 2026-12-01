@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS products (
     category_id      INT           NOT NULL,
     active           BOOLEAN       NOT NULL DEFAULT TRUE,
     low_stock_threshold INT        NOT NULL DEFAULT 10,
+    image_data       MEDIUMTEXT    NULL,
     PRIMARY KEY (product_id),
     CONSTRAINT chk_products_low_stock CHECK (low_stock_threshold >= 0),
     KEY idx_products_name (product_name),

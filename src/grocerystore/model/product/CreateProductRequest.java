@@ -8,7 +8,8 @@ public record CreateProductRequest(
         BigDecimal price,
         int quantity,
         int lowStockThreshold,
-        String expirationDate
+        String expirationDate,
+        String image
 ) {
     public void validate() {
         if (name == null || name.isBlank() || name.strip().length() > 150) {
