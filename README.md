@@ -17,9 +17,11 @@ A grocery store system for three kinds of users: customers who search for produc
 
 ```
 .
-├── database/    original group schema.sql and seed.sql
-├── src/         Java code and runtime files for the full application
-└── web/         original group web prototype
+├── docs/        project report, UML and database diagrams (PNG, PlantUML, draw.io)
+├── database/    schema.sql and seed.sql (MySQL)
+├── src/         Java source code (package grocerystore)
+├── web/         HTML, CSS and JavaScript interface
+└── tests/       automated browser tests
 ```
 
 
