@@ -3,8 +3,6 @@ Java OOP project for module Object-Oriented Programming in Java, Vietnamese-Germ
 
 A grocery store system for three kinds of users: customers who search for products and place orders, managers who control products, stock, orders and sales reports, and deliverymen who carry out deliveries.
 
-**Online demo** [Open the live Grocery Store website on Railway](https://secure-perception-production.up.railway.app/)
-
 **Run locally from ZIP** [Windows setup instructions](#run-locally-on-windows).
 
 ## Features
@@ -17,11 +15,9 @@ A grocery store system for three kinds of users: customers who search for produc
 
 ```
 .
-├── docs/        project report, UML and database diagrams (PNG, PlantUML, draw.io)
 ├── database/    schema.sql and seed.sql (MySQL)
 ├── src/         Java source code (package grocerystore)
 ├── web/         HTML, CSS and JavaScript interface
-└── tests/       automated browser tests
 ```
 
 
