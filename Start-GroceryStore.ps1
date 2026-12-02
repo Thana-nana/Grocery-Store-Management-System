@@ -26,12 +26,12 @@ try {
 
     Push-Location -LiteralPath '.\src\runtime'
     try {
-        & $java -cp $classPath admin.CreateLocalDatabase
+        & $java -cp $classPath runtime.CreateLocalDatabase
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the local demo database.' }
-        & $java -cp $classPath admin.InitializeDatabase
+        & $java -cp $classPath runtime.InitializeDatabase
         if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the demo database tables.' }
         $originalSeed = Join-Path $PSScriptRoot 'database/seed.sql'
-        & $java -cp $classPath admin.SeedLocalDemo $originalSeed
+        & $java -cp $classPath runtime.SeedLocalDemo $originalSeed
         if ($LASTEXITCODE -ne 0) { throw 'Could not load the original sample data.' }
         $webRoot = Join-Path $PSScriptRoot 'web'
         & $java "-Dgrocery.web.root=$webRoot" -cp $classPath grocerystore.Main
